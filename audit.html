@@ -345,18 +345,19 @@ const SUFFIX_SEQ = `123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@#$%!&()*+-/;<=>?^|~0αβ
 const WILD_COLOR = '#7c7f87';
 
 // Decks in the sheet. `packs` is how many packs of cards were shuffled together:
-//   2 packs: Original, Gridfetti 1.0
+//   2 packs: Classic, Gridfetti 1.0
 //   5 packs: Gridfetti 2.0, Harvest, Discolight, Gridfetti 3.0
 //   7 packs: Matrix, #winning (from January), Gridfetti 4.0 (from next July)
-// A new deck needs an entry here, in DECKS in signatures.html, and in DECKS in Code.gs.
+// A new deck needs an entry here, in DECKS in signatures.html and report.html, and in DECKS in Code.gs.
 const DECKS = {
-  original:   { name: 'Original',      scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 2 },
+  classic:    { name: 'Classic',       scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 2 },
   gridfetti1: { name: 'Gridfetti 1.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 2 },
   gridfetti2: { name: 'Gridfetti 2.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5 },
   harvest:    { name: 'Harvest',       scheme: '70s', colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], packs: 5 },
   discolight: { name: 'Discolight',    scheme: '80s', colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], packs: 5 },
   gridfetti:  { name: 'Gridfetti 3.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5 },
   matrix:     { name: 'Matrix',        scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
+  winning:    { name: '#Winning',      scheme: 'winning', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
 };
 const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Draw 2', 'Skip', 'Reverse'];
 const WILD_VALUES = ['Basic', 'Draw 4'];

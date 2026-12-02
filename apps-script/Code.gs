@@ -12,14 +12,18 @@
 // Anyone can call the web app URL, but every request needs a code from the Links tab
 // that hasn't expired, and a code can only change wins dated within its own days.
 // Audit links (stewbs.com/audit) are the exception: they can fix any win in their deck.
+// Report links (stewbs.com/report) belong to one player and only read: they show that
+// player's stats for every deck they've signed.
 
 const SITE_URL = 'https://stewbs.com/signatures#';
 const AUDIT_URL = 'https://stewbs.com/audit#';
+const REPORT_URL = 'https://stewbs.com/report#';
 const LINKS_TAB = 'Links';
 const AUDIT_TAB = 'Audit';
-// Columns A–I. "To" and "Kind" come last so older links still read correctly
+// Columns A–J. "To", "Kind" and "Player" come last so older links still read correctly
 // (an empty To means a one-day link; an empty Kind means a normal logging link).
-const LINK_HEADERS = ['Code', 'Deck', 'From', 'Created', 'First opened', 'Expires', 'Note', 'To', 'Kind'];
+// Report links have Deck "all" and the player's name in Player.
+const LINK_HEADERS = ['Code', 'Deck', 'From', 'Created', 'First opened', 'Expires', 'Note', 'To', 'Kind', 'Player'];
 const WIN_HEADERS = ['ID', 'Color', 'Value', 'Signer', 'Date', 'Card ID'];
 // One row per approved or retired card (Status says which). Fingerprint is the card's
 // signatures when it was marked, so the audit page can tell when a card changed afterwards. Color and value are part of
@@ -27,20 +31,22 @@ const WIN_HEADERS = ['ID', 'Color', 'Value', 'Signer', 'Date', 'Card ID'];
 const AUDIT_HEADERS = ['Deck', 'Color', 'Value', 'Card ID', 'Status', 'Fingerprint', 'Reviewed'];
 const LINK_HOURS = 24;     // a link works for this long after it's first opened
 const AUDIT_HOURS = 168;   // an audit link works for a week after it's first opened
+const REPORT_HOURS = 90 * 24;  // a report link works for 90 days after it's first opened
 const UNOPENED_DAYS = 14;  // a link nobody opens stops working after this
 const MAX_PER_DAY_LINKS = 31;
 const MAX_NAME = 40;
 
-// Must match DECKS in signatures.html
+// Must match DECKS in signatures.html, audit.html and report.html
 // Oldest first. The IDs are saved in links, so they never change (gridfetti is 3.0).
 const DECKS = {
-  original:   { tab: 'Original',      colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
+  classic:    { tab: 'Classic',       colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
   gridfetti1: { tab: 'Gridfetti 1.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
   gridfetti2: { tab: 'Gridfetti 2.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
   harvest:    { tab: 'Harvest',       colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'] },
   discolight: { tab: 'Discolight',    colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'] },
   gridfetti:  { tab: 'Gridfetti 3.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
   matrix:     { tab: 'Matrix',        colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
+  winning:    { tab: '#Winning',      colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
 };
 // The deck the share-link dialog starts on
 const DEFAULT_DECK = 'matrix';
@@ -71,12 +77,16 @@ function doPost(e) {
   try {
     let req;
     try { req = JSON.parse(e.postData.contents); } catch (err) { throw new ApiError('bad-request'); }
-    // Audit links only use the audit actions, and logging links only the others
+    // Audit links only use the audit actions, report links the report actions,
+    // and logging links only the others
     const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
-    const kind = has(AUDIT_ACTIONS, req.action) ? 'audit' : '';
-    const handler = kind ? AUDIT_ACTIONS[req.action] : has(ACTIONS, req.action) ? ACTIONS[req.action] : null;
+    const kind = has(AUDIT_ACTIONS, req.action) ? 'audit' : has(REPORT_ACTIONS, req.action) ? 'report' : '';
+    const handler = kind === 'audit' ? AUDIT_ACTIONS[req.action]
+      : kind === 'report' ? REPORT_ACTIONS[req.action]
+      : has(ACTIONS, req.action) ? ACTIONS[req.action] : null;
     if (!handler) throw new ApiError('bad-request');
-    const link = checkLink(req.code, req.action === 'open' || req.action === 'auditOpen', kind);
+    const opening = req.action === 'open' || req.action === 'auditOpen' || req.action === 'reportOpen';
+    const link = checkLink(req.code, opening, kind);
     return json(Object.assign({ ok: true }, handler(link, req)));
   } catch (err) {
     if (err instanceof ApiError) return json({ ok: false, error: err.code });
@@ -263,6 +273,26 @@ const AUDIT_ACTIONS = {
   },
 };
 
+// ── Report actions ─────────────────────────────────────────────────────────
+
+const REPORT_ACTIONS = {
+  // Every deck's signed wins (everyone's, since ranks and buddies need them).
+  // The page works out the player's stats.
+  reportOpen(link) {
+    const ss = SpreadsheetApp.getActive();
+    return {
+      player: link.player,
+      expires: link.expires ? link.expires.toISOString() : null,
+      decks: Object.keys(DECKS).filter(id => ss.getSheetByName(DECKS[id].tab)).map(id => ({
+        id: id,
+        wins: readWins(id).filter(isSigned).map(w => ({
+          id: w.id, color: w.color, value: w.value, signer: w.signer, date: w.date, cardId: w.cardId,
+        })),
+      })),
+    };
+  },
+};
+
 function auditInfo(link, wins) {
   const audit = auditSheet();
   const rows = audit.getLastRow() > 1 ? audit.getRange(2, 1, audit.getLastRow() - 1, AUDIT_HEADERS.length).getDisplayValues() : [];
@@ -331,12 +361,14 @@ function linkFromRow(r) {
     code: String(r[0]), deck: String(r[1]), fromKey: fromKey, toKey: toKey,
     created: r[3], firstOpened: r[4], expires: isDate(r[5]) ? r[5] : null,
     kind: String(r[8] == null ? '' : r[8]).trim(),
+    player: String(r[9] == null ? '' : r[9]).trim(),
   };
 }
 
 // Finds the link for a code and checks it's still good, and that it's the right kind
 // (an audit link on the logging page doesn't work, and the other way round).
-// Opening a link for the first time starts its clock: 24 hours, or a week for audits.
+// Opening a link for the first time starts its clock: 24 hours, a week for audits,
+// or 90 days for reports.
 function checkLink(code, opening, kind) {
   if (typeof code !== 'string' || !/^[A-Za-z0-9]{12}$/.test(code)) throw new ApiError('invalid-link');
   const sheet = linksSheet();
@@ -345,12 +377,13 @@ function checkLink(code, opening, kind) {
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) !== code) continue;
     const link = linkFromRow(rows[i]);
-    if (!DECKS[link.deck] || link.kind !== (kind || '')) throw new ApiError('invalid-link');
-    if (link.kind !== 'audit' && !link.fromKey) throw new ApiError('invalid-link');
+    if (link.kind !== (kind || '')) throw new ApiError('invalid-link');
+    if (link.kind === 'report' ? !link.player : !DECKS[link.deck]) throw new ApiError('invalid-link');
+    if (!link.kind && !link.fromKey) throw new ApiError('invalid-link');
     if (!link.firstOpened) {
       if (!isDate(link.created) || now - link.created > UNOPENED_DAYS * 864e5) throw new ApiError('expired');
       if (!opening) throw new ApiError('invalid-link');
-      const hours = link.kind === 'audit' ? AUDIT_HOURS : LINK_HOURS;
+      const hours = link.kind === 'audit' ? AUDIT_HOURS : link.kind === 'report' ? REPORT_HOURS : LINK_HOURS;
       link.expires = new Date(now.getTime() + hours * 36e5);
       sheet.getRange(i + 1, 5, 1, 2).setValues([[now, link.expires]]);
     }
@@ -401,7 +434,7 @@ function setUpTabs() {
   if (!ss.getSheetByName(LINKS_TAB)) {
     const l = ss.insertSheet(LINKS_TAB);
     l.getRange('A:C').setNumberFormat('@');
-    l.getRange('H:I').setNumberFormat('@');
+    l.getRange('H:J').setNumberFormat('@');
     l.getRange(1, 1, 1, LINK_HEADERS.length).setValues([LINK_HEADERS]).setFontWeight('bold');
     l.setFrozenRows(1);
     l.hideSheet();
@@ -415,11 +448,12 @@ function setUpTabs() {
 }
 
 function showLinkDialog() {
-  const html = HtmlService.createHtmlOutputFromFile('LinkDialog').setWidth(460).setHeight(640);
+  const html = HtmlService.createHtmlOutputFromFile('LinkDialog').setWidth(460).setHeight(760);
   SpreadsheetApp.getUi().showModalDialog(html, 'Share links');
 }
 
-// What the dialog needs: decks with their default days, and the links still working
+// What the dialog needs: decks with their default days, everyone who has signed a card,
+// and the links still working
 function dialogData() {
   const today = todayKey();
   const to = latestWeekdayOnOrBefore(today);
@@ -434,8 +468,20 @@ function dialogData() {
       if (from > to) from = to;  // already caught up
       return { id: id, name: DECKS[id].tab, from: from, to: to };
     }),
+    players: allSigners(),
     active: activeLinks(),
   };
+}
+
+// Everyone who has signed a card in any deck, A to Z
+function allSigners() {
+  const ss = SpreadsheetApp.getActive();
+  const names = {};
+  Object.keys(DECKS).forEach(id => {
+    if (!ss.getSheetByName(DECKS[id].tab)) return;
+    readWins(id).filter(isSigned).forEach(w => { names[w.signer] = true; });
+  });
+  return Object.keys(names).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 
 // Called from the dialog. Makes one link for the whole range, or one per day.
@@ -496,10 +542,31 @@ function createAuditLink(deck) {
   }
 }
 
-// Links tabs made before To and Kind existed get their headers
+// Called from the dialog: one link that shows a player their stats for every deck, for 90 days
+function createReportLink(player) {
+  player = String(player == null ? '' : player).trim();
+  if (!player || allSigners().indexOf(player) === -1) throw new Error('Pick someone who has signed a card.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = linksSheet();
+    ensureLinkHeaders(sheet);
+    const row = Math.max(sheet.getLastRow(), 1) + 1;
+    const code = newCode();
+    sheet.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[code, 'all', '']]);
+    sheet.getRange(row, 4, 1, 4).setValues([[new Date(), '', '', '']]);
+    sheet.getRange(row, 8, 1, 3).setNumberFormat('@').setValues([['', 'report', asText(player)]]);
+    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Report · ' + player }], active: activeLinks() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Links tabs made before To, Kind and Player existed get their headers
 function ensureLinkHeaders(sheet) {
   if (!sheet.getRange(1, 8).getValue()) sheet.getRange(1, 8).setValue('To').setFontWeight('bold');
   if (!sheet.getRange(1, 9).getValue()) sheet.getRange(1, 9).setValue('Kind').setFontWeight('bold');
+  if (!sheet.getRange(1, 10).getValue()) sheet.getRange(1, 10).setValue('Player').setFontWeight('bold');
 }
 
 // Called from the dialog: stop a link working right away
@@ -524,18 +591,19 @@ function activeLinks() {
   const tz = sheetTz();
   return linksSheet().getDataRange().getValues().slice(1)
     .map(linkFromRow)
-    .filter(l => DECKS[l.deck] && (l.fromKey || l.kind === 'audit') && linkUsable(l, now))
+    .filter(l => (l.kind === 'report' ? !!l.player : DECKS[l.deck] && (l.fromKey || l.kind === 'audit')) && linkUsable(l, now))
     .reverse()
     .map(l => {
-      const audit = l.kind === 'audit';
+      const audit = l.kind === 'audit', report = l.kind === 'report';
       return {
         code: l.code,
-        url: (audit ? AUDIT_URL : SITE_URL) + l.code,
-        deck: DECKS[l.deck].tab,
-        label: audit ? 'Audit link' : rangeLabel(l.fromKey, l.toKey),
+        url: (audit ? AUDIT_URL : report ? REPORT_URL : SITE_URL) + l.code,
+        deck: report ? 'All eras' : DECKS[l.deck].tab,
+        label: audit ? 'Audit link' : report ? 'Report · ' + l.player : rangeLabel(l.fromKey, l.toKey),
         status: l.firstOpened
-          ? 'Works until ' + Utilities.formatDate(l.expires, tz, audit ? 'EEE MMM d h:mm a' : 'EEE h:mm a')
-          : audit ? 'Not opened yet · works 7 days once opened' : 'Not opened yet',
+          ? 'Works until ' + Utilities.formatDate(l.expires, tz, report ? 'EEE MMM d' : audit ? 'EEE MMM d h:mm a' : 'EEE h:mm a')
+          : audit ? 'Not opened yet · works 7 days once opened'
+          : report ? 'Not opened yet · works 90 days once opened' : 'Not opened yet',
       };
     });
 }
@@ -547,7 +615,7 @@ function latestDay(deck) {
   linksSheet().getDataRange().getValues().slice(1).forEach(r => {
     if (String(r[1]) !== deck) return;
     const l = linkFromRow(r);
-    if (l.kind === 'audit') return;
+    if (l.kind) return;
     if (l.toKey > latest) latest = l.toKey;
   });
   return latest;

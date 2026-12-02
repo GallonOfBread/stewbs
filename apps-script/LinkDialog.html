@@ -55,6 +55,14 @@
     <span class="muted">Review and fix every card in the deck above. Works for 7 days from when it's first opened.</span>
   </div>
 
+  <h2>Player report</h2>
+  <label class="field" for="player">Player</label>
+  <select id="player"><option value="">Loading…</option></select>
+  <div class="row">
+    <button id="report" disabled>Make report link</button>
+    <span class="muted">Every era they've signed. Works for 90 days from when it's first opened.</span>
+  </div>
+
   <div id="madeBox" hidden>
     <h2>Just made</h2>
     <div class="list scroll" id="made"></div>
@@ -88,6 +96,7 @@
     $('error').textContent = e.message || String(e);
     $('create').disabled = false;
     $('audit').disabled = false;
+    $('report').disabled = !$('player').value;
   }
 
   // Fill From/To with the selected deck's defaults
@@ -163,6 +172,19 @@
       .createAuditLink($('deck').value);
   };
 
+  $('report').onclick = function () {
+    $('error').textContent = '';
+    $('report').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('report').disabled = false;
+        renderMade(res);
+        renderActive(res.active);
+      })
+      .withFailureHandler(fail)
+      .createReportLink($('player').value);
+  };
+
   $('copyAll').onclick = function () {
     copy(lastMade.map(function (l) {
       return lastMade.length > 1 ? l.label + ' — ' + l.url : l.url;
@@ -177,6 +199,10 @@
           esc(x.name) + (x.missing ? ' (no tab yet: run Set up tabs)' : '') + '</option>';
       }).join('');
       applyDefaults();
+      $('player').innerHTML = d.players.length ? d.players.map(function (p) {
+        return '<option value="' + esc(p) + '">' + esc(p) + '</option>';
+      }).join('') : '<option value="">Nobody has signed a card yet</option>';
+      $('report').disabled = !d.players.length;
       renderActive(d.active);
       $('create').disabled = false;
       $('audit').disabled = false;

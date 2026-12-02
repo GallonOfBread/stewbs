@@ -53,6 +53,16 @@ window.UNO_DECKS = {
         f: ["a", "b", "c", "d"],
         t: ["d", "c", "a", "b"]
     },
+    // #Winning (from January): colors picked from the logo
+    "winning": {
+        a: ["Blue",   "#74aee0"],
+        b: ["Green",  "#62a85a"],
+        c: ["Red",    "#cc6f6f"],
+        d: ["Yellow", "#ead64a"],
+        h: "a",
+        f: ["a", "b", "d", "c"],
+        t: ["a", "b", "d", "c"]
+    },
     "default": {
         a: ["Blue",   "Blue"  ],
         b: ["Green",  "Green" ],
