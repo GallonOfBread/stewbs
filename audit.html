@@ -377,35 +377,15 @@ function sameWin(w, before) {
 
 // ── Sheet API ──────────────────────────────────────────────────────────────
 
-class LinkError extends Error {}
+// Calls, gates and expiry come from /spicy-uno.js
 const ERROR_TEXT = {
-  network:       "Couldn't reach the sheet. Check your connection and try again.",
-  busy:          'The sheet is busy. Try again in a moment.',
+  ...SHEET_ERRORS,
   conflict:      'Some of these wins changed in the sheet since you edited them.',
   'bad-request': "The sheet didn't accept those changes. Check for empty names or dates.",
-  'not-set-up':  "The sheet isn't set up yet.",
-  server:        'Something went wrong on the sheet side. Try again.',
 };
 
 async function api(action, data) {
-  let res;
-  try {
-    const r = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // skips the CORS preflight
-      body: JSON.stringify(Object.assign({ action, code: linkCode }, data)),
-    });
-    res = await r.json();
-  } catch (e) {
-    throw new Error('network');
-  }
-  if (!res.ok) {
-    if (res.error === 'expired' || res.error === 'invalid-link') {
-      showGate(res.error);
-      throw new LinkError(res.error);
-    }
-    throw new Error(res.error || 'server');
-  }
+  const res = await sheetCall(linkCode, action, data);
   link = { deck: res.deck, expires: res.expires ? new Date(res.expires) : null };
   if (DECKS[res.deck]) activeDeck = res.deck;
   updateHeader();
@@ -1093,6 +1073,22 @@ function jumpToFlag() {
 }
 
 // ── Saving ─────────────────────────────────────────────────────────────────
+// Tries a few more times, slower each time, when it's safe to send again. A busy sheet
+// never got the changes. A lost connection might have, so it only resends a save with no
+// signature changes (approvals alone write the same rows every time); sending new
+// signatures twice would add them twice.
+async function commitWithRetry(data) {
+  for (let tries = 1; ; tries++) {
+    try { return await api('auditCommit', data); }
+    catch (e) {
+      const again = e.message === 'busy' || (!data.ops.length && ['network', 'server'].includes(e.message));
+      if (!again || tries >= 4 || e instanceof LinkError) throw e;
+      setSync('Retrying…');
+      await new Promise(r => setTimeout(r, 1500 * tries));
+    }
+  }
+}
+
 async function markDone() {
   const key = selKey, name = catName(key);
   const s = summarize(key);
@@ -1114,7 +1110,7 @@ async function markDone() {
   setSync('Saving…');
   render();
   try {
-    const res = await api('auditCommit', { color, value, ops,
+    const res = await commitWithRetry({ color, value, ops,
       approve: s.cards.filter(c => c.status === 'approved').map(c => c.cid),
       retire: s.cards.filter(c => c.status === 'retired').map(c => c.cid) });
     delete drafts[key];
@@ -1154,27 +1150,21 @@ function updateHeader() {
   document.getElementById('kicker').textContent = deck ? `Spicy Uno · ${deck.name}` : 'Spicy Uno';
   document.getElementById('intro').textContent = deck
     ? `Check every ${deck.name} card's signatures, fix what's wrong, and approve it.` +
-      (link.expires ? ` This link works until ${link.expires.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.` : '')
+      untilText(link.expires)
     : "Check every card's signatures and approve it.";
 }
 
 const GATES = {
-  none:           ['This page opens from a link', 'Ask for an audit link to the deck you are checking.'],
-  expired:        ['This link has expired', "Audit links work for a week after they're first opened. Ask for a new one. Changes you hadn't marked done are still saved in this browser."],
-  'invalid-link': ["This link doesn't work", 'Check that you copied the whole link, or ask for a new one.'],
-  network:        ["Couldn't reach the sheet", 'Check your connection and try again.'],
+  none:    ['This page opens from a link', 'Ask for an audit link to the deck you are checking.'],
+  expired: ['This link has expired', "Audit links work for a week after they're first opened. Ask for a new one. Changes you hadn't marked done are still saved in this browser."],
 };
 function showGate(kind) {
-  const [title, text] = GATES[kind] || GATES.network;
   link = null;
   base = [];
   openCid = null;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   updateHeader();
-  document.getElementById('content').innerHTML = `
-    <div class="empty-state"><strong>${esc(title)}</strong>${esc(text)}
-      ${kind === 'network' ? '<div style="margin-top:16px"><button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>' : ''}
-    </div>`;
+  document.getElementById('content').innerHTML = gateHtml(kind, GATES);
 }
 
 let toastTimer = null, toastHideTimer = null;
@@ -1293,7 +1283,7 @@ function wire() {
 // ── Init ───────────────────────────────────────────────────────────────────
 (function init() {
   wire();
-  linkCode = (/^#([A-Za-z0-9]{12})$/.exec(location.hash) || [])[1] || '';
+  linkCode = readLinkCode();
   if (!linkCode) { showGate('none'); return; }
   loadDrafts();
   try {
@@ -1303,9 +1293,8 @@ function wire() {
   document.getElementById('content').innerHTML = '<div class="empty-state"><strong>Opening your link…</strong>Loading every signature in the deck.</div>';
   api('auditOpen')
     .then(res => { setBase(res); render(); })
-    .catch(e => { if (!(e instanceof LinkError)) showGate('network'); });
-  setInterval(() => { if (link?.expires && Date.now() > link.expires) showGate('expired'); }, 30000);
-  window.addEventListener('hashchange', () => location.reload());
+    .catch(e => { if (!(e instanceof LinkError)) { console.error(e); showGate(e.message); } });
+  watchLink(() => link?.expires);
   window.addEventListener('beforeunload', e => { if (saving) { e.preventDefault(); e.returnValue = ''; } });
 })();
 </script>

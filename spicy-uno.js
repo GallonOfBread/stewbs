@@ -73,3 +73,76 @@ function textOn(color) {
 function suitVars(hex) {
   return `--suit:${esc(hex)};--on:${textOn(hex)}`;
 }
+
+// ── Share links ──────────────────────────────────────────────────────────────
+// Every page opens from a link like stewbs.com/stats#CODE. The code stays after the #, so it
+// never reaches GitHub's servers.
+const readLinkCode = () => (/^#([A-Za-z0-9]{12})$/.exec(location.hash) || [])[1] || '';
+
+// Thrown after the page has already shown a gate for a link that ran out or doesn't exist
+class LinkError extends Error {}
+
+// One call to the sheet. A link that ran out or doesn't exist calls the page's own
+// showGate() and throws LinkError; anything else throws Error with the sheet's error code.
+async function sheetCall(code, action, data) {
+  let res;
+  try {
+    const r = await fetch(SCRIPT_URL, {
+      method: 'POST',
+      // text/plain keeps this a "simple" request, so the browser skips the CORS preflight
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action, code }, data)),
+    });
+    res = await r.json();
+  } catch (e) {
+    throw new Error('network');
+  }
+  if (!res.ok) {
+    if (res.error === 'expired' || res.error === 'invalid-link') {
+      showGate(res.error);
+      throw new LinkError(res.error);
+    }
+    throw new Error(res.error || 'server');
+  }
+  return res;
+}
+
+// Short messages for a toast or status line, by the sheet's error code. Pages add their own.
+const SHEET_ERRORS = {
+  network:      "Couldn't reach the sheet. Check your connection and try again.",
+  busy:         'The sheet is busy. Try again in a moment.',
+  'not-set-up': "The sheet isn't set up yet.",
+  server:       'Something went wrong on the sheet side. Try again.',
+};
+// Whole-page messages when the page can't show anything. Each page adds `none` and `expired`.
+const GATE_TEXT = {
+  'invalid-link': ["This link doesn't work", 'Check that you copied the whole link, or ask for a new one.'],
+  network:        ["Couldn't reach the sheet", 'Check your connection and try again.'],
+  busy:           ['The sheet is busy', 'Try again in a moment.'],
+  'not-set-up':   ["The sheet isn't set up yet", 'Try again once it is.'],
+  server:         ['Something went wrong', 'Something went wrong on the sheet side. Try again.'],
+};
+function gateHtml(kind, pageText) {
+  const [title, text] = pageText[kind] || GATE_TEXT[kind] || GATE_TEXT.server;
+  const retry = ['network', 'busy', 'server', 'not-set-up'].includes(kind) || !(pageText[kind] || GATE_TEXT[kind]);
+  return `<div class="empty-state"><strong>${esc(title)}</strong>${esc(text)}
+    ${retry ? '<div style="margin-top:16px"><button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>' : ''}
+  </div>`;
+}
+
+// When a link stops working. Links that run out within a day and a half show the time
+// ("Sun 2:00 AM"); longer ones show the date ("Sun, Jan 3").
+function formatExpiry(d) {
+  const soon = d - Date.now() < 36 * 36e5;
+  return d.toLocaleString(undefined, soon
+    ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
+    : { weekday: 'short', month: 'short', day: 'numeric' });
+}
+const untilText = d => d ? ` This link works until ${formatExpiry(d)}.` : '';
+
+// Closes the page when its link runs out, and reloads when a different link is pasted into
+// the same tab. getExpires returns the link's end as a Date, or null.
+function watchLink(getExpires) {
+  setInterval(() => { const d = getExpires(); if (d && Date.now() > d) showGate('expired'); }, 30000);
+  window.addEventListener('hashchange', () => location.reload());
+}

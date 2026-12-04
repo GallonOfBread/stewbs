@@ -1021,46 +1021,23 @@ function showTab(key, scroll) {
 }
 
 // ── Sheet API ──────────────────────────────────────────────────────────────
-// The page only works from a report link: stewbs.com/stats#CODE. The code stays after
-// the #, so it never reaches GitHub's servers. Wins are read from the Google Sheet behind
-// the Apps Script web app at SCRIPT_URL (apps-script/Code.gs).
+// The page only works from a stats link. Calls, gates and expiry come from /spicy-uno.js.
 
 let linkCode = '';
 let player = '';
 let expires = null;
 
-async function api(action, extra = {}) {
-  let res;
-  try {
-    const r = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // skips the CORS preflight
-      body: JSON.stringify({ action, code: linkCode, ...extra }),
-    });
-    res = await r.json();
-  } catch (e) {
-    throw new Error('network');
-  }
-  if (!res.ok) throw new Error(res.error || 'server');
-  return res;
-}
+const api = (action, extra = {}) => sheetCall(linkCode, action, extra);
+// Shows why the page can't open, or a link problem that comes up while it's open
+const openFailed = e => { if (!(e instanceof LinkError)) { console.error(e); showGate(e.message); } };
 
 const GATES = {
-  none:           ['This page opens from a link', 'Ask for a stats link with your name on it.'],
-  expired:        ['This link has expired', "Stats links work for 90 days after they're first opened. Ask for a new one."],
-  'invalid-link': ["This link doesn't work", 'Check that you copied the whole link, or ask for a new one.'],
-  network:        ["Couldn't reach the sheet", 'Check your connection and try again.'],
-  busy:           ['The sheet is busy', 'Try again in a moment.'],
-  server:         ['Something went wrong', 'Something went wrong on the sheet side. Try again.'],
+  none:    ['This page opens from a link', 'Ask for a stats link with your name on it.'],
+  expired: ['This link has expired', "Stats links work for 90 days after they're first opened, and preview links for 7. Ask for a new one."],
 };
 function showGate(kind) {
-  const [title, text] = GATES[kind] || GATES.server;
   document.getElementById('tabs').hidden = true;
-  const retry = kind === 'network' || kind === 'busy' || kind === 'server';
-  document.getElementById('content').innerHTML = `
-    <div class="empty-state"><strong>${esc(title)}</strong>${esc(text)}
-      ${retry ? '<div style="margin-top:16px"><button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>' : ''}
-    </div>`;
+  document.getElementById('content').innerHTML = gateHtml(kind, GATES);
 }
 
 // Preview links: pick whose report to see. The sheet sends that player's view, so
@@ -1077,13 +1054,13 @@ function viewAs(name) {
   try { localStorage.setItem(VIEW_AS_STORE, name); } catch (e) {}
   document.getElementById('tabs').hidden = true;
   document.getElementById('content').innerHTML = `<div class="empty-state"><strong>Opening ${esc(name)}'s stats…</strong>Adding up every era.</div>`;
-  api('reportOpen', { as: name }).then(render).catch(e => { console.error(e); showGate(e.message); });
+  api('reportOpen', { as: name }).then(render).catch(openFailed);
 }
 
 function render(res) {
   player = String(res.player || '');
   expires = res.expires ? new Date(res.expires) : null;
-  const until = expires ? ` This link works until ${expires.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.` : '';
+  const until = untilText(expires);
   if (res.preview) {
     renderPreviewBar(res.preview);
     const hidden = res.preview.hidden || [];
@@ -1137,7 +1114,7 @@ function render(res) {
 function openHelp() {
   const dlg = document.getElementById('helpDlg');
   if (dlg.open) return;
-  const until = expires ? ` This link works until <strong>${esc(new Date(expires).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}</strong>.` : '';
+  const until = expires ? ` This link works until <strong>${esc(formatExpiry(expires))}</strong>.` : '';
   document.getElementById('helpBody').innerHTML = `
     <div class="dlg-head"><h2 id="helpTitle">How your stats work</h2>
       <button type="button" class="btn btn-sm dlg-close" data-close aria-label="Close"><svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
@@ -1183,7 +1160,7 @@ function openHelp() {
     next.focus();
   });
 
-  linkCode = (/^#([A-Za-z0-9]{12})$/.exec(location.hash) || [])[1] || '';
+  linkCode = readLinkCode();
   if (!linkCode) { showGate('none'); return; }
   document.getElementById('content').innerHTML = '<div class="empty-state"><strong>Opening your stats…</strong>Adding up every era.</div>';
   document.getElementById('viewAs').addEventListener('change', e => { if (e.target.value) viewAs(e.target.value); });
@@ -1192,9 +1169,8 @@ function openHelp() {
   try { as = localStorage.getItem(VIEW_AS_STORE) || ''; } catch (e) {}
   api('reportOpen', as ? { as } : {})
     .then(render)
-    .catch(e => { console.error(e); showGate(e.message); });
-  setInterval(() => { if (expires && Date.now() > expires) showGate('expired'); }, 60000);
-  window.addEventListener('hashchange', () => location.reload());
+    .catch(openFailed);
+  watchLink(() => expires);
 })();
 </script>
 </body>

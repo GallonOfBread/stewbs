@@ -291,52 +291,23 @@ const suitColor = color => deckSuitColor(activeDeck, color);
 const suitStyle = color => suitVars(suitColor(color));
 
 // ── Share link + sheet API ─────────────────────────────────────────────────
-// The page only works from a share link: stewbs.com/sign#CODE. The code stays after
-// the #, so it never reaches GitHub's servers. Wins live in the Google Sheet behind the
-// Apps Script web app at SCRIPT_URL (apps-script/Code.gs); nothing is saved in the browser.
+// The page only works from a share link. Calls, gates and expiry come from /spicy-uno.js.
+// Wins live in the Google Sheet; nothing is saved in the browser.
 
 let linkCode = '';
 let link     = null;   // { deck, date, expires } once the link opens
 
-class LinkError extends Error {}
-
 const ERROR_TEXT = {
-  network:       "Couldn't reach the sheet. Check your connection and try again.",
-  busy:          'The sheet is busy. Try again in a moment.',
+  ...SHEET_ERRORS,
   'not-allowed': "That win isn't on one of this link's days.",
   'not-found':   'That win is no longer in the sheet, so the list was refreshed.',
   'bad-request': "The sheet didn't accept that change.",
-  'not-set-up':  "The sheet isn't set up yet.",
-  server:        'Something went wrong on the sheet side. Try again.',
 };
-
-function readCode() {
-  const m = /^#([A-Za-z0-9]{12})$/.exec(location.hash);
-  return m ? m[1] : '';
-}
 
 // One call to the sheet. Every successful reply carries the link's days and the deck's
 // current wins; callers decide whether to use those wins.
 async function api(action, data) {
-  let res;
-  try {
-    const r = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      // text/plain keeps this a "simple" request, so the browser skips the CORS preflight
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(Object.assign({ action, code: linkCode }, data)),
-    });
-    res = await r.json();
-  } catch (e) {
-    throw new Error('network');
-  }
-  if (!res.ok) {
-    if (res.error === 'expired' || res.error === 'invalid-link') {
-      showGate(res.error);
-      throw new LinkError(res.error);
-    }
-    throw new Error(res.error || 'server');
-  }
+  const res = await sheetCall(linkCode, action, data);
   link = { deck: res.deck, from: res.from, to: res.to, expires: res.expires ? new Date(res.expires) : null };
   if (res.retired) retired = new Set(res.retired.map(r => `${r.color}|${r.value}|${r.cardId}`));
   if (DECKS[res.deck]) { activeDeck = res.deck; COLOR_KEYS = colorKeysOf(activeDeck); }
@@ -487,26 +458,19 @@ function shortDay(s) {
 function linkDaysText() {
   return isMultiDay() ? `${formatDay(link.from)} – ${formatDay(link.to)}` : formatDay(link.from);
 }
-function formatExpiry(d) {
-  return d.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
-}
-
 function updateHeader() {
   document.getElementById('kicker').textContent = link && DECKS[link.deck] ? `Spicy Uno · ${DECKS[link.deck].name}` : 'Spicy Uno';
   document.getElementById('intro').textContent = link
-    ? `Logging wins from ${linkDaysText()}.` + (link.expires ? ` This link works until ${formatExpiry(link.expires)}.` : '')
+    ? `Logging wins from ${linkDaysText()}.` + untilText(link.expires)
     : 'Who signed which card after each win.';
 }
 
 // Full-page messages when there's no usable link. Clears everything loaded from the sheet.
 const GATES = {
-  none:           ['This page opens from a link', 'Ask for a link to the days you are logging.'],
-  expired:        ['This link has expired', "Links work for 24 hours after they're first opened. Ask for a new one."],
-  'invalid-link': ["This link doesn't work", 'Check that you copied the whole link, or ask for a new one.'],
-  network:        ["Couldn't reach the sheet", 'Check your connection and try again.'],
+  none:    ['This page opens from a link', 'Ask for a link to the days you are logging.'],
+  expired: ['This link has expired', "Links work for 24 hours after they're first opened. Ask for a new one."],
 };
 function showGate(kind) {
-  const [title, text] = GATES[kind] || GATES.network;
   queue.length = 0;
   setSync('hidden');
   shownKey = null;
@@ -516,10 +480,7 @@ function showGate(kind) {
   leaveNewWinMode();
   hideToast();
   updateHeader();
-  document.getElementById('fillContent').innerHTML = `
-    <div class="empty-state"><strong>${esc(title)}</strong>${esc(text)}
-      ${kind === 'network' ? '<div style="margin-top:16px"><button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>' : ''}
-    </div>`;
+  document.getElementById('fillContent').innerHTML = gateHtml(kind, GATES);
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -1499,17 +1460,15 @@ function openHelp() {
   document.getElementById('helpBtn').addEventListener('click', openHelp);
   // Click outside the box closes it (Esc is built in)
   document.getElementById('helpDialog').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
-  linkCode = readCode();
+  linkCode = readLinkCode();
   if (!linkCode) { showGate('none'); return; }
   try { newWinDay = localStorage.getItem(dayStoreKey()) || ''; } catch (e) {}
   document.getElementById('fillContent').innerHTML = '<div class="empty-state"><strong>Opening your link…</strong></div>';
   api('open')
     .then(res => { wins = res.wins; afterDataChange(); })
-    .catch(e => { if (!(e instanceof LinkError)) showGate('network'); });
+    .catch(e => { if (!(e instanceof LinkError)) { console.error(e); showGate(e.message); } });
   // Close the page's copy of the wins as soon as the link runs out
-  setInterval(() => { if (link?.expires && Date.now() > link.expires) showGate('expired'); }, 30000);
-  // A different link pasted into the same tab
-  window.addEventListener('hashchange', () => location.reload());
+  watchLink(() => link?.expires);
   // Changes still on their way to the sheet would be lost
   window.addEventListener('beforeunload', e => {
     if (queue.length || syncing) { e.preventDefault(); e.returnValue = ''; }
