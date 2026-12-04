@@ -349,12 +349,14 @@ const WILD_COLOR = '#7c7f87';
 //   5 packs: Gridfetti 2.0, Harvest, Discolight, Gridfetti 3.0
 //   7 packs: Matrix, #winning (from January), Gridfetti 4.0 (from next July)
 // A new deck needs an entry here, in DECKS in signatures.html and report.html, and in DECKS in Code.gs.
+// `snapshots`: the deck's wins were counted from the cards now and then, not logged as they
+//   happened, so every win carries its snapshot's date and many share a day.
 const DECKS = {
-  classic:    { name: 'Classic',       scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 2 },
-  gridfetti1: { name: 'Gridfetti 1.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 2 },
-  gridfetti2: { name: 'Gridfetti 2.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5 },
-  harvest:    { name: 'Harvest',       scheme: '70s', colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], packs: 5 },
-  discolight: { name: 'Discolight',    scheme: '80s', colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], packs: 5 },
+  classic:    { name: 'Classic',       scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 2, snapshots: true },
+  gridfetti1: { name: 'Gridfetti 1.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 2, snapshots: true },
+  gridfetti2: { name: 'Gridfetti 2.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5, snapshots: true },
+  harvest:    { name: 'Harvest',       scheme: '70s', colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], packs: 5, snapshots: true },
+  discolight: { name: 'Discolight',    scheme: '80s', colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], packs: 5, snapshots: true },
   gridfetti:  { name: 'Gridfetti 3.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5 },
   matrix:     { name: 'Matrix',        scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
   winning:    { name: '#Winning',      scheme: 'winning', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
@@ -679,7 +681,8 @@ function checks(sigs, cid, prefix, color, value) {
   if (noDate) errors.push(`${plural(noDate, 'signature')} ${noDate === 1 ? 'has' : 'have'} no date`);
   const perDay = {};
   sigs.forEach(s => { if (s.date) perDay[s.date] = (perDay[s.date] || 0) + 1; });
-  const dupDays = Object.keys(perDay).filter(k => perDay[k] > 1).sort();
+  // In a snapshot deck many wins share their snapshot's date, so that's not worth a flag
+  const dupDays = DECKS[activeDeck].snapshots ? [] : Object.keys(perDay).filter(k => perDay[k] > 1).sort();
   dupDays.forEach(k => warnings.push(`Signed ${perDay[k]} times on ${formatDay(k)}`));
   if (!cid.startsWith(prefix)) warnings.push(`Card ID ${cid} doesn’t look like a ${color} ${value} (they start with ${prefix})`);
   return { warnings, errors, dupDays: new Set(dupDays) };
@@ -1292,7 +1295,7 @@ function openHelp() {
     <h3>Good to know</h3>
     <ul>
       <li>Until you mark it done, changes are kept in this browser only. A red dot in the list means unsaved changes.</li>
-      <li>${I.warn} marks things to check: two signatures on the same day, a card ID that doesn't fit, more cards than the deck has, or <strong>two cards that fit</strong>. Past the first signer (the dot), a card doesn't show who signed in what order. So when a new signature leaves a card with the same names as another card plus a different new name, either card could be the one you held. Both cards get the flag.</li>
+      <li>${I.warn} marks things to check: two signatures on the same day (except in decks counted at snapshots, where wins share the snapshot’s date), a card ID that doesn't fit, more cards than the deck has, or <strong>two cards that fit</strong>. Past the first signer (the dot), a card doesn't show who signed in what order. So when a new signature leaves a card with the same names as another card plus a different new name, either card could be the one you held. Both cards get the flag.</li>
       <li>The flag count up top counts cards you haven't approved or retired yet. Click it to jump to the next one.</li>
       <li>Deleted signatures and cards are removed from the sheet when you mark done. Their win numbers are left as gaps.</li>
     </ul>`;
