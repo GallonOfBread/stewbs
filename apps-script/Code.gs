@@ -5,7 +5,7 @@
 //      HTML file named LinkDialog. Save.
 //   2. Reload the spreadsheet, then use Spicy Uno → Set up tabs.
 //   3. Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone.
-//      Copy the web app URL into PROD_API in sign.html.
+//      Copy the web app URL into PROD_API in spicy-uno.js.
 //   Later code changes: Deploy → Manage deployments → pencil → Version: New version.
 //   That keeps the same URL. (The spreadsheet menu always runs the latest saved code.)
 //
@@ -43,7 +43,7 @@ const UNOPENED_DAYS = 14;  // a link nobody opens stops working after this
 const MAX_PER_DAY_LINKS = 31;
 const MAX_NAME = 40;
 
-// Must match DECKS in sign.html, audit.html and stats.html
+// Must match DECKS, VALUES and WILD_VALUES in /spicy-uno.js
 // Oldest first. The IDs are saved in links, so they never change (gridfetti is 3.0).
 // `snapshots`: counted from the cards now and then, not logged as played. Nobody plays
 // these any more, so they get audit links but no logging links, and an audit can only
@@ -62,7 +62,7 @@ const DECKS = {
 const DEFAULT_DECK = 'matrix';
 const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Draw 2', 'Skip', 'Reverse'];
 const WILD_VALUES = ['Draw 4', 'Basic'];
-// Must match SUFFIX_SEQ in sign.html
+// Must match SUFFIX_SEQ in /spicy-uno.js
 const SUFFIX_SEQ = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@#$%!&()*+-/;<=>?^|~0αβγδεζηθικλμνξοπρστυφχψω';
 
 class ApiError extends Error {
@@ -666,7 +666,7 @@ function createReportLink(player) {
     sheet.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[code, 'all', '']]);
     sheet.getRange(row, 4, 1, 4).setValues([[new Date(), '', '', '']]);
     sheet.getRange(row, 8, 1, 3).setNumberFormat('@').setValues([['', 'report', asText(player)]]);
-    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Report · ' + player }], active: activeLinks() };
+    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Stats · ' + player }], active: activeLinks() };
   } finally {
     lock.releaseLock();
   }
@@ -684,7 +684,7 @@ function createPreviewLink() {
     sheet.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[code, 'all', '']]);
     sheet.getRange(row, 4, 1, 4).setValues([[new Date(), '', '', '']]);
     sheet.getRange(row, 8, 1, 3).setNumberFormat('@').setValues([['', 'preview', '']]);
-    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Report preview · any player' }], active: activeLinks() };
+    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Stats preview · any player' }], active: activeLinks() };
   } finally {
     lock.releaseLock();
   }
@@ -728,7 +728,7 @@ function activeLinks() {
         code: l.code,
         url: (audit ? AUDIT_URL : report || preview ? REPORT_URL : SITE_URL) + l.code,
         deck: report || preview ? 'All eras' : DECKS[l.deck].tab,
-        label: audit ? 'Audit link' : report ? 'Report · ' + l.player : preview ? 'Report preview · any player'
+        label: audit ? 'Audit link' : report ? 'Stats · ' + l.player : preview ? 'Stats preview · any player'
           : rangeLabel(l.fromKey, l.toKey),
         status: l.firstOpened
           ? 'Works until ' + Utilities.formatDate(l.expires, tz, report ? 'EEE MMM d' : audit || preview ? 'EEE MMM d h:mm a' : 'EEE h:mm a')

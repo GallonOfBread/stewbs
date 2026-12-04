@@ -11,48 +11,16 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/spicy-uno.css">
 <script src="/theme.js"></script>
 <script src="/uno-decks.js"></script>
+<script src="/spicy-uno.js"></script>
 <style>
-  :root {
-    --page-width: 1120px;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --ok: #1f7a45;
-    --warn: #b45309;
-    --ink-mix: 62%; --fill-mix: 10%; --edge-mix: 55%;
-    --btn: color-mix(in srgb, var(--text) 9%, var(--bg));
-    --btn-hover: color-mix(in srgb, var(--text) 15%, var(--bg));
-  }
-  [data-theme="dark"] {
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --ink-mix: 72%; --fill-mix: 16%; --edge-mix: 50%;
-    --btn: color-mix(in srgb, var(--text) 11%, var(--bg));
-    --btn-hover: color-mix(in srgb, var(--text) 18%, var(--bg));
-  }
-
-  .intro { color: var(--muted); margin: 0 0 24px; }
-  .suit {
-    --ink:  color-mix(in srgb, var(--suit) var(--ink-mix), var(--text));
-    --fill: color-mix(in srgb, var(--suit) var(--fill-mix), var(--bg));
-    --edge: color-mix(in srgb, var(--suit) var(--edge-mix), var(--bg));
-  }
-  .mono { font-family: var(--mono); }
+  /* Shared pieces (buttons, dialogs, toast, suit shades) are in /spicy-uno.css */
   .spacer { flex: 1; }
 
   /* ---------- Buttons ---------- */
-  .btn {
-    display: inline-flex; align-items: center; gap: 6px;
-    font: 600 0.95rem var(--font); color: var(--text); background: var(--btn);
-    border: none; border-radius: 10px; padding: 8px 14px; min-height: 40px; cursor: pointer;
-    transition: background-color .1s, filter .1s, opacity .15s, color .1s;
-  }
-  .btn:hover { background: var(--btn-hover); }
-  .btn .lucide { width: 18px; height: 18px; }
-  .btn-primary { background: var(--accent); color: #fff; }
-  .btn-primary:hover { background: var(--accent); filter: brightness(1.1); }
   .btn-primary[aria-disabled="true"] { opacity: .45; }
-  .btn-sm { min-height: 32px; padding: 4px 10px; font-size: 0.85rem; }
   .btn-danger { color: var(--accent); }
   .btn.armed { background: var(--accent); color: #fff; }
   .btn.st-approve[aria-pressed="true"] { background: var(--ok); color: var(--bg); }
@@ -203,21 +171,9 @@
   .card-wrap:hover .card-actions, .card-wrap:has(:focus-visible) .card-actions { opacity: 1; transform: none; }
 
   /* ---------- Dialogs ---------- */
-  .dlg {
-    width: min(720px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow-y: auto; padding: 0;
-    border: none; border-radius: 14px; background: var(--bg); color: var(--text);
-    box-shadow: 0 20px 60px rgba(0,0,0,.35);
-  }
-  .dlg.narrow { width: min(460px, calc(100vw - 32px)); }
-  .dlg::backdrop { background: rgba(0,0,0,.45); }
-  .dlg[open] { animation: pop .18s ease-out; }
-  .dlg-body { padding: 20px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
-  .dlg h2 { margin: 0; font-size: 1.4rem; line-height: 1.2; }
-  .dlg-head { display: flex; align-items: flex-start; gap: 12px; }
   .dlg-head .kick { margin: 0; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink); }
   .dlg-head .cid { font-size: 0.85rem; font-weight: 400; color: var(--muted); margin-left: 6px; }
   .dlg-head .chips { display: flex; gap: 4px; margin-top: 4px; }
-  .dlg-close { margin-left: auto; padding: 8px; min-height: 0; }
   .flag-list { margin: 0; padding: 10px 14px 10px 34px; border-radius: 10px; background: color-mix(in srgb, var(--warn) 12%, var(--bg)); }
   .flag-list li { margin: 2px 0; }
   .muted-note { margin: 0; color: var(--muted); font-size: 0.9rem; }
@@ -247,36 +203,13 @@
   .icon-btn:hover { color: var(--accent); background: var(--btn); }
   .icon-btn.armed { background: var(--accent); color: #fff; }
 
-  .help-dialog h3 { margin: 6px 0 0; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-  .help-dialog ol, .help-dialog ul { margin: 0; padding-left: 1.3em; }
-  .help-dialog li { margin: 4px 0; }
-  .help-dialog p { margin: 0; }
-  .topbar .help-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; padding: 0; border-radius: 999px; }
 
   /* ---------- Page states, toast ---------- */
   #app { border-top: 1px solid var(--line); padding-top: 24px; }
-  .sync-status { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
-  .toast {
-    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50;
-    display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px);
-    padding: 10px 16px; border-radius: 12px; background: var(--text); color: var(--bg);
-    box-shadow: 0 8px 24px rgba(0,0,0,.25);
-    animation: toast-in .18s ease-out; transition: opacity .15s, transform .15s;
-  }
-  .toast.leaving { opacity: 0; transform: translate(-50%, 12px); }
-  .empty-state { text-align: center; padding: 48px 16px; color: var(--muted); animation: fade .2s ease-out; }
-  .empty-state strong { display: block; font-size: 1.4rem; color: var(--text); margin-bottom: 4px; }
 
   /* ---------- Motion ---------- */
-  @keyframes rise   { from { opacity: 0; transform: translateY(6px); } }
-  @keyframes pop    { from { opacity: 0; transform: scale(.96); } }
   @keyframes pop-in { from { opacity: 0; transform: scale(.3); } }
-  @keyframes fade   { from { opacity: 0; } }
-  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
   .cards-grid.enter .card-wrap { animation: rise .2s ease-out backwards; }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
-  }
 
   /* ---------- Phone ---------- */
   @media (max-width: 760px) {
@@ -285,7 +218,6 @@
     .cat-list { max-height: 260px; }
     .cards-grid { grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); }
     .detail-title h2 { font-size: 1.5rem; }
-    .dlg-body { padding: 16px; }
   }
   /* Narrow dialog: each signature on two lines (win, name, delete / date, card) */
   @media (max-width: 560px) {
@@ -340,29 +272,11 @@
 
 <script>
 // ── Deck setup ─────────────────────────────────────────────────────────────
-// Physical-card suffixes, in order. Must match SUFFIX_SEQ in sign.html and Code.gs.
-const SUFFIX_SEQ = `123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@#$%!&()*+-/;<=>?^|~0αβγδεζηθικλμνξοπρστυφχψω`;
-const WILD_COLOR = '#7c7f87';
-
-// Decks in the sheet. `packs` is how many packs of cards were shuffled together:
+// DECKS, VALUES, SUFFIX_SEQ, cardName and the suit color helpers come from /spicy-uno.js.
+// A deck's `packs` there is how many packs were shuffled together:
 //   2 packs: Classic, Gridfetti 1.0
 //   5 packs: Gridfetti 2.0, Harvest, Discolight, Gridfetti 3.0
 //   7 packs: Matrix, #winning (from January), Gridfetti 4.0 (from next July)
-// A new deck needs an entry here, in DECKS in sign.html and stats.html, and in DECKS in Code.gs.
-// `snapshots`: the deck's wins were counted from the cards now and then, not logged as they
-//   happened, so every win carries its snapshot's date and many share a day.
-const DECKS = {
-  classic:    { name: 'Classic',       scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 2, snapshots: true },
-  gridfetti1: { name: 'Gridfetti 1.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 2, snapshots: true },
-  gridfetti2: { name: 'Gridfetti 2.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5, snapshots: true },
-  harvest:    { name: 'Harvest',       scheme: '70s', colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], packs: 5, snapshots: true },
-  discolight: { name: 'Discolight',    scheme: '80s', colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], packs: 5, snapshots: true },
-  gridfetti:  { name: 'Gridfetti 3.0', scheme: '90s', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], packs: 5 },
-  matrix:     { name: 'Matrix',        scheme: '00s', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
-  winning:    { name: '#Winning',      scheme: 'winning', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], packs: 7 },
-};
-const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Draw 2', 'Skip', 'Reverse'];
-const WILD_VALUES = ['Basic', 'Draw 4'];
 // Copies of each card in one pack (from the deck list on /uno.html, which is for 5 packs)
 function perPack(color, value) {
   if (color === 'Wild') return value === 'Basic' ? 8 : value === 'Draw 4' ? 4 : 0;
@@ -403,34 +317,15 @@ let popCid = null;            // card whose status chip should pop in on the nex
 let retiredOpen = false;      // the Retired section is expanded
 
 // ── Small helpers ──────────────────────────────────────────────────────────
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
 const catKey = w => `${w.color}|${w.value}`;
 const splitKey = k => { const i = k.indexOf('|'); return [k.slice(0, i), k.slice(i + 1)]; };
-const catName = k => splitKey(k).join(' ');
+const catName = k => cardName(...splitKey(k));
 const isSigned = w => !!w.cardId && !!w.signer && w.signer !== '?';
 const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + 's')}`;
 const possessive = name => `${name}’s`;
 
-function suitColor(color) {
-  const name = String(color).toLowerCase();
-  const find = scheme => scheme && ['a', 'b', 'c', 'd'].map(s => scheme[s]).find(([n]) => n.toLowerCase() === name);
-  const hit = find(UNO_DECKS[DECKS[activeDeck].scheme]) || Object.values(UNO_DECKS).map(find).find(Boolean);
-  return hit ? hit[1] : WILD_COLOR;
-}
-const colorCtx = document.createElement('canvas').getContext('2d');
-function textOn(color) {
-  colorCtx.fillStyle = '#000'; colorCtx.fillStyle = color;
-  const hex = colorCtx.fillStyle;
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#1c1d21' : '#ffffff';
-}
-function suitStyle(color) {
-  const c = suitColor(color);
-  return `--suit:${esc(c)};--on:${textOn(c)}`;
-}
+const suitColor = color => deckSuitColor(activeDeck, color);
+const suitStyle = color => suitVars(suitColor(color));
 
 // "10/30/26", "10/30/2026" and "Wed Nov 18 2026 00:00:00 GMT-0600" become "2026-10-30"
 function dayKey(v) {
@@ -458,7 +353,9 @@ function snapshotDays() {
 function formatDay(k) {
   if (!k) return 'no date';
   const [y, m, d] = k.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  // The year only shows for dates outside this year, so recent dates stay short
+  const year = y !== new Date().getFullYear() ? { year: 'numeric' } : {};
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...year });
 }
 function cardLabel(cid) {
   const n = SUFFIX_SEQ.indexOf(String(cid).slice(-1)) + 1;
@@ -479,9 +376,6 @@ function sameWin(w, before) {
 }
 
 // ── Sheet API ──────────────────────────────────────────────────────────────
-const PROD_API = 'https://script.google.com/macros/s/AKfycby9GCZ5w-2jrnLqmvhTSQWwmTa5J0WEUsK1hncPz2RndKMQ0So_kD8TbE8EkWzJpkFSBA/exec';
-const IS_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const SCRIPT_URL = (IS_LOCAL && new URLSearchParams(location.search).get('api')) || PROD_API;
 
 class LinkError extends Error {}
 const ERROR_TEXT = {
@@ -691,7 +585,7 @@ function checks(sigs, cid, prefix, color, value) {
   // In a snapshot deck many wins share their snapshot's date, so that's not worth a flag
   const dupDays = DECKS[activeDeck].snapshots ? [] : Object.keys(perDay).filter(k => perDay[k] > 1).sort();
   dupDays.forEach(k => warnings.push(`Signed ${perDay[k]} times on ${formatDay(k)}`));
-  if (!cid.startsWith(prefix)) warnings.push(`Card ID ${cid} doesn’t look like a ${color} ${value} (they start with ${prefix})`);
+  if (!cid.startsWith(prefix)) warnings.push(`Card ID ${cid} doesn’t look like a ${cardName(color, value)} (they start with ${prefix})`);
   return { warnings, errors, dupDays: new Set(dupDays) };
 }
 
@@ -723,7 +617,7 @@ function summarize(key) {
 // Every color and value in the deck, in order, plus any odd ones found in the sheet
 function categoryKeys() {
   const keys = [];
-  DECKS[activeDeck].colors.forEach(c => (c === 'Wild' ? WILD_VALUES : VALUES).forEach(v => keys.push(`${c}|${v}`)));
+  DECKS[activeDeck].colors.forEach(c => valuesOf(c).forEach(v => keys.push(`${c}|${v}`)));
   const extra = [...baseByKey.keys()].filter(k => !keys.includes(k) && baseByKey.get(k).some(isSigned))
     .sort((a, b) => a.localeCompare(b) || valueSortKey(splitKey(a)[1]).localeCompare(valueSortKey(splitKey(b)[1])));
   return keys.concat(extra);
@@ -889,7 +783,7 @@ function renderList(keys, sums) {
     ].join('');
     html += `<button type="button" class="cat-row suit${s.done && !s.draft ? ' is-done' : ''}" style="${suitStyle(c)}" data-key="${esc(k)}"
         ${k === selKey ? 'aria-current="true"' : ''} tabindex="${k === selKey ? 0 : -1}">
-      <span class="cat-name">${esc(splitKey(k)[1])}</span>
+      <span class="cat-name">${esc(valueName(splitKey(k)[1]))}</span>
       <span class="cat-count">${s.cards.length ? plural(s.cards.length, 'card') : '—'}</span>
       <span class="badges">${badges}</span>
     </button>`;

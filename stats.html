@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spicy Uno Report</title>
+<title>Spicy Uno Stats</title>
 <meta name="description" content="One player's Spicy Uno wins, ranks and best moments in every era they've signed.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#ffffff">
@@ -11,34 +11,18 @@
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/spicy-uno.css">
 <script src="/theme.js"></script>
 <script src="/uno-decks.js"></script>
+<script src="/spicy-uno.js"></script>
 <style>
-  :root {
-    --page-width: 1000px;
-    --ink-mix: 62%; --edge-mix: 55%;
-    --gold: #c49a00; --silver: #8a9299; --bronze: #a9652a;
-  }
-  [data-theme="dark"] {
-    --ink-mix: 72%; --edge-mix: 50%;
-    --gold: #e0b422; --silver: #b4bbc1; --bronze: #d08a4c;
-  }
-  .suit {
-    --ink:  color-mix(in srgb, var(--suit) var(--ink-mix), var(--text));
-    --edge: color-mix(in srgb, var(--suit) var(--edge-mix), var(--bg));
-  }
-  .intro { color: var(--muted); margin: 0 0 20px; }
-  .muted { color: var(--muted); }
+  /* Shared pieces (buttons, dialogs, suit shades) are in /spicy-uno.css */
+  /* Narrower than /sign and /audit: the page is laid out to print well */
+  :root { --page-width: 1000px; }
   .small { font-size: .82em; }
   .b { font-weight: 700; }
   .suit-fg { color: var(--ink); }
   .print-only { display: none; }
-  .empty-state { text-align: center; padding: 48px 16px; color: var(--muted); }
-  .empty-state strong { display: block; font-size: 1.4rem; color: var(--text); margin-bottom: 4px; }
-  .btn {
-    font: 600 0.95rem var(--font); color: #fff; background: var(--accent);
-    border: none; border-radius: 10px; padding: 8px 14px; min-height: 40px; cursor: pointer;
-  }
 
   /* ---------- Section tabs ---------- */
   .tabs {
@@ -153,8 +137,7 @@
     :root, [data-theme="dark"] {
       --bg: #fff; --surface: #f5f5f7; --text: #1c1d21; --muted: #5c5f67; --line: #d9dbe0;
       --tint: color-mix(in srgb, var(--accent) 13%, transparent);
-      --ink-mix: 62%; --edge-mix: 55%;
-      --gold: #c49a00; --silver: #8a9299; --bronze: #a9652a;
+      --ink-mix: 62%; --fill-mix: 10%; --edge-mix: 55%;
       color-scheme: light;
     }
     html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -180,38 +163,29 @@
   <nav class="topbar">
     <a class="home" href="/"><svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>stewbs</a>
     <div class="topbar-actions">
-      <select id="viewAs" aria-label="View the report as" hidden></select>
+      <select id="viewAs" aria-label="View the stats as" hidden></select>
+      <button type="button" class="help-btn" id="helpBtn" aria-label="How this works" title="How this works (?)" aria-haspopup="dialog">
+        <svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+      </button>
       <button type="button" class="switch" data-theme-toggle role="switch" aria-label="Dark mode" title="Dark mode"></button>
     </div>
   </nav>
 
   <p class="kicker kicker-top" id="kicker">Spicy Uno</p>
-  <h1 class="title">Spicy Uno: Draw 4-Ever 2024-2026</h1>
+  <h1 class="title"><span class="print-only">Spicy Uno: </span>Draw 4-Ever 2024–2026</h1>
   <p class="intro" id="intro">Your wins, ranks and best moments in every era you've signed.</p>
 
-  <div class="tabs" id="tabs" role="tablist" aria-label="Report sections" hidden></div>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Stats sections" hidden></div>
   <div class="report" id="content"></div>
+
+  <dialog class="dlg help-dialog" id="helpDlg" aria-labelledby="helpTitle"><div class="dlg-body" id="helpBody"></div></dialog>
 </main>
 
 <script>
 // ── Decks ──────────────────────────────────────────────────────────────────
-// Oldest first. Must match DECKS in Code.gs, sign.html and audit.html.
-// `scheme` names a color scheme in /uno-decks.js.
-// `snapshots`: the deck's wins were counted from the cards now and then, not logged as they
-//   happened. A win's date is the snapshot that first saw it, so all we know is that it came
-//   in the stretch after the snapshot before. Those decks get stretches instead of days.
-// `note`: a line under the deck's heading.
-const DECKS = {
-  classic:    { name: 'Classic',       scheme: '00s',     colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], snapshots: true,
-                note: 'This deck was lost a few weeks after its only snapshot, so the wins after that were never counted.' },
-  gridfetti1: { name: 'Gridfetti 1.0', scheme: '90s',     colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], snapshots: true },
-  gridfetti2: { name: 'Gridfetti 2.0', scheme: '90s',     colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], snapshots: true },
-  harvest:    { name: 'Harvest',       scheme: '70s',     colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], snapshots: true },
-  discolight: { name: 'Discolight',    scheme: '80s',     colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], snapshots: true },
-  gridfetti:  { name: 'Gridfetti 3.0', scheme: '90s',     colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
-  matrix:     { name: 'Matrix',        scheme: '00s',     colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
-  winning:    { name: '#Winning',      scheme: 'winning', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
-};
+// DECKS, VALUES, cardName and the suit color helpers come from /spicy-uno.js.
+// Decks with `snapshots` get stretches between snapshots instead of days: a win's date is
+// the snapshot that first saw it, so all we know is that it came after the snapshot before.
 const DECK_ORDER = Object.keys(DECKS);
 const eraName = id => `${DECKS[id].name} Era`;
 // Hidden players come from the sheet without a name, as "\u0001" + a number, so each still
@@ -220,10 +194,6 @@ const HIDDEN = '\u0001';
 const nameOf = p => String(p).startsWith(HIDDEN) ? 'Hidden player' : p;
 const isSnapDeck = id => !!(id && DECKS[id] && DECKS[id].snapshots);
 
-const WILD_COLOR  = '#7c7f87';
-const VALUES      = ['0','1','2','3','4','5','6','7','8','9','Draw 2','Reverse','Skip'];
-const VALUE_SHORT = { 'Draw 2':'+2', 'Reverse':'Rev', 'Skip':'Skip' };
-const WILDS       = [['Draw 4','Draw 4'], ['Basic','Wild']];   // [data value, label]
 const MONTH_NAMES = { "01":"Jan","02":"Feb","03":"Mar","04":"Apr","05":"May","06":"Jun",
                       "07":"Jul","08":"Aug","09":"Sep","10":"Oct","11":"Nov","12":"Dec" };
 const MONTH_FULL  = { "01":"January","02":"February","03":"March","04":"April","05":"May","06":"June",
@@ -250,29 +220,8 @@ const SCORE = {
 let CUR = { deck: null, years: false };
 
 // ── Small helpers ──────────────────────────────────────────────────────────
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}
-
-function suitColor(color, deck = CUR.deck) {
-  if (color === 'Wild') return WILD_COLOR;
-  const name = String(color).toLowerCase();
-  const find = scheme => scheme && ['a', 'b', 'c', 'd'].map(s => scheme[s]).find(([n]) => n.toLowerCase() === name);
-  const hit = (deck && find(UNO_DECKS[DECKS[deck].scheme])) || Object.values(UNO_DECKS).map(find).find(Boolean);
-  return hit ? hit[1] : WILD_COLOR;
-}
-const colorCtx = document.createElement('canvas').getContext('2d');
-function textOn(color) {
-  colorCtx.fillStyle = '#000'; colorCtx.fillStyle = color;   // normalises names like "Blue" to #rrggbb
-  const hex = colorCtx.fillStyle;
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
-    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#1c1d21' : '#ffffff';
-}
-function suitStyle(color) {
-  const c = suitColor(color);
-  return `--suit:${esc(c)};--on:${textOn(c)}`;
-}
+const suitColor = (color, deck = CUR.deck) => deckSuitColor(deck, color);
+const suitStyle = color => suitVars(suitColor(color));
 
 // ── Picking colors ─────────────────────────────────────────────────────────
 // Distances are in CIELAB, which roughly matches how different two colors look
@@ -409,10 +358,6 @@ function spellOutDigitText(d) {
 }
 const momentValue = v => v === 'Basic' ? 'WILD' : esc(spellOutDigitText(v).toUpperCase());
 const momentCard  = (c, v) => v === 'Basic' ? 'WILD' : `${esc(String(c).toUpperCase())} ${momentValue(v)}`;
-function cardName(color, value) {
-    if (color === 'Wild') return value === 'Basic' ? 'Wild' : `Wild ${value}`;
-    return `${color} ${value}`;
-}
 
 // ══════════════════════════════════════════════════════════════════
 //  STATS
@@ -891,17 +836,17 @@ function cardCollection(stats, player, colors, done = false) {
             ? `<div class="card suit" style="${suitStyle(color)}">${n}</div>`
             : `<div class="card suit missing" style="${suitStyle(color)}">${esc(label ?? '')}</div>`;
     };
-    let html = `<table class="cards"><tr><th></th>${VALUES.map(v => `<th>${VALUE_SHORT[v] || v}</th>`).join('')}<th></th></tr>`;
+    let html = `<table class="cards"><tr><th></th>${VALUES.map(v => `<th>${shortValue(v)}</th>`).join('')}<th></th></tr>`;
     for (const c of colors) {
         html += `<tr><th class="rowh suit" style="${suitStyle(c)}">${esc(c)}</th>` +
                 VALUES.map(v => `<td>${card(c, v)}</td>`).join('') +
                 `<td class="tot">${s.byColor[c] || 0} total</td></tr>`;
     }
     html += `<tr><th class="rowh suit" style="${suitStyle('Wild')}">Wild</th><td colspan="13"><div class="wild-row">` +
-            WILDS.map(([v, lbl]) => `<span class="lbl">${lbl}</span>${card('Wild', v)}`).join('<span style="width:10px"></span>') +
+            WILD_VALUES.map(v => `<span class="lbl">${shortValue(v)}</span>${card('Wild', v)}`).join('<span style="width:10px"></span>') +
             `</div></td><td class="tot">${s.byColor['Wild'] || 0} total</td></tr></table>`;
 
-    const all = [...colors.flatMap(c => VALUES.map(v => [c, v])), ...WILDS.map(([v]) => ['Wild', v])];
+    const all = [...colors.flatMap(c => VALUES.map(v => [c, v])), ...WILD_VALUES.map(v => ['Wild', v])];
     const missing = all.filter(([c, v]) => !s.byCard[c + '|' + v]);
     const got = all.length - missing.length;
     let head, miss = '';
@@ -1078,11 +1023,7 @@ function showTab(key, scroll) {
 // ── Sheet API ──────────────────────────────────────────────────────────────
 // The page only works from a report link: stewbs.com/stats#CODE. The code stays after
 // the #, so it never reaches GitHub's servers. Wins are read from the Google Sheet behind
-// this Apps Script web app (apps-script/Code.gs).
-const PROD_API = 'https://script.google.com/macros/s/AKfycby9GCZ5w-2jrnLqmvhTSQWwmTa5J0WEUsK1hncPz2RndKMQ0So_kD8TbE8EkWzJpkFSBA/exec';
-// Local testing only: on localhost, ?api=/path points the page at a fake server
-const IS_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-const SCRIPT_URL = (IS_LOCAL && new URLSearchParams(location.search).get('api')) || PROD_API;
+// the Apps Script web app at SCRIPT_URL (apps-script/Code.gs).
 
 let linkCode = '';
 let player = '';
@@ -1105,8 +1046,8 @@ async function api(action, extra = {}) {
 }
 
 const GATES = {
-  none:           ['This page opens from a link', 'Ask for a report link with your name on it.'],
-  expired:        ['This link has expired', "Report links work for 90 days after they're first opened. Ask for a new one."],
+  none:           ['This page opens from a link', 'Ask for a stats link with your name on it.'],
+  expired:        ['This link has expired', "Stats links work for 90 days after they're first opened. Ask for a new one."],
   'invalid-link': ["This link doesn't work", 'Check that you copied the whole link, or ask for a new one.'],
   network:        ["Couldn't reach the sheet", 'Check your connection and try again.'],
   busy:           ['The sheet is busy', 'Try again in a moment.'],
@@ -1118,7 +1059,7 @@ function showGate(kind) {
   const retry = kind === 'network' || kind === 'busy' || kind === 'server';
   document.getElementById('content').innerHTML = `
     <div class="empty-state"><strong>${esc(title)}</strong>${esc(text)}
-      ${retry ? '<div style="margin-top:16px"><button type="button" class="btn" onclick="location.reload()">Try again</button></div>' : ''}
+      ${retry ? '<div style="margin-top:16px"><button type="button" class="btn btn-primary" onclick="location.reload()">Try again</button></div>' : ''}
     </div>`;
 }
 
@@ -1135,7 +1076,7 @@ function renderPreviewBar(preview) {
 function viewAs(name) {
   try { localStorage.setItem(VIEW_AS_STORE, name); } catch (e) {}
   document.getElementById('tabs').hidden = true;
-  document.getElementById('content').innerHTML = `<div class="empty-state"><strong>Opening ${esc(name)}'s report…</strong>Adding up every era.</div>`;
+  document.getElementById('content').innerHTML = `<div class="empty-state"><strong>Opening ${esc(name)}'s stats…</strong>Adding up every era.</div>`;
   api('reportOpen', { as: name }).then(render).catch(e => { console.error(e); showGate(e.message); });
 }
 
@@ -1147,10 +1088,10 @@ function render(res) {
     renderPreviewBar(res.preview);
     const hidden = res.preview.hidden || [];
     document.getElementById('kicker').textContent = player ? `Spicy Uno · Preview as ${player}` : 'Spicy Uno · Preview';
-    document.title = player ? `${player} · Report preview` : 'Report preview';
+    document.title = player ? `${player} · Stats preview` : 'Stats preview';
     document.getElementById('intro').textContent = (player
-      ? `This is ${player}'s report, exactly as their own link shows it.`
-      : 'Pick a player up top to see their report as their own link shows it.') +
+      ? `These are ${player}'s stats, exactly as their own link shows them.`
+      : 'Pick a player up top to see their stats as their own link shows them.') +
       ` Hidden: ${hidden.length ? listJoin(hidden) : 'nobody'}.` + until;
     if (!player) {
       document.getElementById('tabs').hidden = true;
@@ -1159,7 +1100,7 @@ function render(res) {
     }
   } else {
     document.getElementById('kicker').textContent = `Spicy Uno · ${player}`;
-    document.title = `${player} · Spicy Uno Report`;
+    document.title = `${player} · Spicy Uno Stats`;
     document.getElementById('intro').textContent = `${player}, here are your wins, ranks and best moments in every era you've signed.` + until;
   }
 
@@ -1192,7 +1133,42 @@ function render(res) {
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────
+// ── Help ───────────────────────────────────────────────────────────────────
+function openHelp() {
+  const dlg = document.getElementById('helpDlg');
+  if (dlg.open) return;
+  const until = expires ? ` This link works until <strong>${esc(new Date(expires).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}</strong>.` : '';
+  document.getElementById('helpBody').innerHTML = `
+    <div class="dlg-head"><h2 id="helpTitle">How your stats work</h2>
+      <button type="button" class="btn btn-sm dlg-close" data-close aria-label="Close"><svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button></div>
+    <p>Every time you win a game of Spicy Uno, you sign the card you won on. These pages add up every signature.${until}</p>
+    <h3>The tabs</h3>
+    <ul>
+      <li><strong>Overall</strong> counts every deck together.</li>
+      <li>Each <strong>era</strong> counts the games played with one deck.</li>
+    </ul>
+    <h3>Good to know</h3>
+    <ul>
+      <li>Your <strong>rank</strong> is by total wins. Players with the same number of wins share a place. The top three get gold, silver and bronze.</li>
+      <li><strong>How your rank has moved</strong> shows your place at the end of each week in an era, and each month overall.</li>
+      <li>The oldest decks were counted from the cards now and then instead of logged after each game. Those eras show the <strong>stretches between snapshots</strong> instead of days, since a win could have come any time in its stretch.</li>
+      <li><strong>Best moments</strong> are your four standout days: firsts, big days, and wins on lots of colors or values.</li>
+      <li><strong>Card buddies</strong> counts the times one of you signed a card the other had already signed.</li>
+      <li>Some players have chosen to stay hidden. They still count toward the standings, as <em>Hidden player</em>.</li>
+      <li>Printing gives every tab, each on its own page.</li>
+    </ul>`;
+  dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
+  dlg.showModal();
+}
+
 (function init() {
+  document.getElementById('helpBtn').addEventListener('click', openHelp);
+  // Click outside the box closes it (Esc is built in)
+  document.getElementById('helpDlg').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+  document.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toUpperCase();
+    if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openHelp(); }
+  });
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-tab]');
     if (b && (b.classList.contains('tab') || b.classList.contains('era-link'))) showTab(b.dataset.tab, true);
@@ -1209,7 +1185,7 @@ function render(res) {
 
   linkCode = (/^#([A-Za-z0-9]{12})$/.exec(location.hash) || [])[1] || '';
   if (!linkCode) { showGate('none'); return; }
-  document.getElementById('content').innerHTML = '<div class="empty-state"><strong>Opening your report…</strong>Adding up every era.</div>';
+  document.getElementById('content').innerHTML = '<div class="empty-state"><strong>Opening your stats…</strong>Adding up every era.</div>';
   document.getElementById('viewAs').addEventListener('change', e => { if (e.target.value) viewAs(e.target.value); });
   // A preview link reopens on the player picked last time
   let as = '';
