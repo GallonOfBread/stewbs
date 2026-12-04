@@ -448,6 +448,13 @@ function dayKey(v) {
   return '';
 }
 const keyToMdy = k => k ? `${k.slice(5, 7)}/${k.slice(8, 10)}/${k.slice(2, 4)}` : '';
+// A snapshot deck's snapshot dates as keys, oldest first. Its wins can only be dated to
+// one of these (a signature found in an audit goes on the snapshot it belongs with).
+function snapshotDays() {
+  if (!DECKS[activeDeck] || !DECKS[activeDeck].snapshots) return null;
+  return [...new Set(base.map(w => dayKey(w.date)).filter(Boolean))].sort();
+}
+
 function formatDay(k) {
   if (!k) return 'no date';
   const [y, m, d] = k.split('-').map(Number);
@@ -641,7 +648,7 @@ function findGuesses(cards) {
   const nm = s => s.signer.trim().toLowerCase();
   const bag = sigs => { const m = new Map(); sigs.forEach(s => m.set(nm(s), (m.get(nm(s)) || 0) + 1)); return m; };
   const minus = (a, b) => { const out = []; a.forEach((n, k) => { for (let i = b.get(k) || 0; i < n; i++) out.push(k); }); return out; };
-  // "Donnie, then Liz, Matthew, Olyvia": the first signer, then everyone else A–Z
+  // "Ann, then Bo, Kim, Pat": the first signer, then everyone else A–Z
   const names = sigs => {
     const rest = [...new Set(sigs.slice(1).map(t => t.signer.trim()))].filter(n => n !== sigs[0].signer.trim())
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
@@ -1046,7 +1053,7 @@ function renderCardDialog() {
     return `<tr data-row="${esc(s.id)}" class="${flag ? 'dup ' : ''}${s.changed ? 'changed' : ''}"${c.guessRows.has(s.id) ? ' title="Two cards fit this signature"' : ''}>
       <td class="num">${s.added ? 'new' : '#' + esc(s.id)}</td>
       <td><input type="text" data-f="signer" list="signerList" value="${esc(s.signer)}" aria-label="Signer" autocomplete="off" autocapitalize="words"${missing ? ' class="missing"' : ''}></td>
-      <td><input type="date" data-f="date" value="${esc(s.date)}" aria-label="Date"${s.date ? '' : ' class="missing"'}></td>
+      <td>${dateCell(s.date)}</td>
       <td><select data-f="cardId" aria-label="Card">${opts}</select></td>
       <td><button type="button" class="icon-btn" data-del title="Delete this signature" aria-label="Delete this signature">${I.trash}</button></td>
     </tr>`;
@@ -1092,6 +1099,17 @@ function confirmClick(btn, label) {
   const t = setTimeout(reset, 3000);
   btn.addEventListener('blur', () => { clearTimeout(t); reset(); }, { once: true });
   return false;
+}
+
+// The date field: a date picker, or in a snapshot deck a pick of its snapshots
+function dateCell(date) {
+  const snaps = snapshotDays();
+  if (!snaps) return `<input type="date" data-f="date" value="${esc(date)}" aria-label="Date"${date ? '' : ' class="missing"'}>`;
+  const list = date && !snaps.includes(date) ? [...snaps, date].sort() : snaps;
+  return `<select data-f="date" aria-label="Snapshot"${date ? '' : ' class="missing"'}>` +
+    (date ? '' : '<option value="" selected>Pick a snapshot</option>') +
+    list.map(k => `<option value="${esc(k)}"${k === date ? ' selected' : ''}>${esc(formatDay(k))}${snaps.includes(k) ? '' : ' (not a snapshot)'}</option>`).join('') +
+    `</select>`;
 }
 
 function onDialogChange(e) {

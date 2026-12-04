@@ -45,7 +45,7 @@
   </div>
   <div class="row">
     <button class="primary" id="create" disabled>Create</button>
-    <span class="muted">Each link works for 24 hours from when it's first opened.</span>
+    <span class="muted" id="createNote">Each link works for 24 hours from when it's first opened.</span>
   </div>
   <p class="err" id="error"></p>
 
@@ -61,6 +61,10 @@
   <div class="row">
     <button id="report" disabled>Make report link</button>
     <span class="muted">Every era they've signed. Works for 90 days from when it's first opened.</span>
+  </div>
+  <div class="row">
+    <button id="preview" disabled>Make preview link</button>
+    <span class="muted">Read-only. See any player's report as they would, hidden players and all. Works for 7 days from when it's first opened.</span>
   </div>
 
   <div id="madeBox" hidden>
@@ -97,13 +101,31 @@
     $('create').disabled = false;
     $('audit').disabled = false;
     $('report').disabled = !$('player').value;
+    $('preview').disabled = false;
+    lockOldDeck();
+  }
+
+  function selectedDeck() {
+    return data ? data.decks.filter(function (x) { return x.id === $('deck').value; })[0] : null;
   }
 
   // Fill From/To with the selected deck's defaults
   function applyDefaults() {
-    var d = data.decks.filter(function (x) { return x.id === $('deck').value; })[0];
+    var d = selectedDeck();
+    if (!d) return;
     $('from').value = d.from;
     $('to').value = d.to;
+    lockOldDeck();
+  }
+
+  // Old decks only get audit links
+  function lockOldDeck() {
+    var d = selectedDeck();
+    if (!d) return;
+    $('from').disabled = $('to').disabled = $('create').disabled = !!d.old;
+    $('createNote').textContent = d.old
+      ? d.name + " isn't played any more, so it only gets audit links."
+      : "Each link works for 24 hours from when it's first opened.";
   }
 
   function mode() {
@@ -151,7 +173,7 @@
     $('create').disabled = true;
     google.script.run
       .withSuccessHandler(function (res) {
-        $('create').disabled = false;
+        lockOldDeck();
         renderMade(res);
         renderActive(res.active);
       })
@@ -185,6 +207,19 @@
       .createReportLink($('player').value);
   };
 
+  $('preview').onclick = function () {
+    $('error').textContent = '';
+    $('preview').disabled = true;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        $('preview').disabled = false;
+        renderMade(res);
+        renderActive(res.active);
+      })
+      .withFailureHandler(fail)
+      .createPreviewLink();
+  };
+
   $('copyAll').onclick = function () {
     copy(lastMade.map(function (l) {
       return lastMade.length > 1 ? l.label + ' — ' + l.url : l.url;
@@ -196,9 +231,8 @@
       data = d;
       $('deck').innerHTML = d.decks.map(function (x) {
         return '<option value="' + esc(x.id) + '"' + (x.id === d.defaultDeck ? ' selected' : '') + (x.missing ? ' disabled' : '') + '>' +
-          esc(x.name) + (x.missing ? ' (no tab yet: run Set up tabs)' : '') + '</option>';
+          esc(x.name) + (x.missing ? ' (no tab yet: run Set up tabs)' : x.old ? ' (audit only)' : '') + '</option>';
       }).join('');
-      applyDefaults();
       $('player').innerHTML = d.players.length ? d.players.map(function (p) {
         return '<option value="' + esc(p) + '">' + esc(p) + '</option>';
       }).join('') : '<option value="">Nobody has signed a card yet</option>';
@@ -206,6 +240,8 @@
       renderActive(d.active);
       $('create').disabled = false;
       $('audit').disabled = false;
+      $('preview').disabled = false;
+      applyDefaults();
     })
     .withFailureHandler(fail)
     .dialogData();

@@ -129,6 +129,8 @@
   .collect-miss { font-size: .88em; margin-bottom: .3em; }
 
   .callout { font-weight: 700; margin: .2em 0 0; }
+  #viewAs { max-width: 55vw; }
+  .preview-note { border: 1px dashed var(--line); border-radius: 10px; padding: .5em .8em; font-size: .9em; margin: 0 0 1em; }
   table.stretches { border-collapse: collapse; margin-top: .5em; font-size: .9em; }
   table.stretches th { font-weight: 600; color: var(--muted); text-align: left; padding: 1px 14px 1px 0; }
   table.stretches td { padding: 1px 14px 1px 0; white-space: nowrap; }
@@ -177,6 +179,7 @@
   <nav class="topbar">
     <a class="home" href="/"><svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>stewbs</a>
     <div class="topbar-actions">
+      <select id="viewAs" aria-label="View the report as" hidden></select>
       <button type="button" class="switch" data-theme-toggle role="switch" aria-label="Dark mode" title="Dark mode"></button>
     </div>
   </nav>
@@ -210,6 +213,10 @@ const DECKS = {
 };
 const DECK_ORDER = Object.keys(DECKS);
 const eraName = id => `${DECKS[id].name} Era`;
+// Hidden players come from the sheet without a name, as "\u0001" + a number, so each still
+// ranks on their own. They show as "Hidden player".
+const HIDDEN = '\u0001';
+const nameOf = p => String(p).startsWith(HIDDEN) ? 'Hidden player' : p;
 const isSnapDeck = id => !!(id && DECKS[id] && DECKS[id].snapshots);
 
 const WILD_COLOR  = '#7c7f87';
@@ -537,7 +544,7 @@ function svgRankChart(periods, stats, player, width = 440, height = 140) {
     series.forEach((se, i) => {
         const ly = T + 6 + i * 16, lx = L + iw + 14;
         s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${se.me ? 'class="me"' : `stroke="${se.color}"`} stroke-width="${se.me ? 3 : 2}"/>`;
-        s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${ordinal(se.rank)} ${esc(se.player.length > 13 ? se.player.slice(0, 12) + '…' : se.player)}</text>`;
+        s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${ordinal(se.rank)} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
     });
     return s + `</svg>`;
 }
@@ -720,14 +727,14 @@ function rankHero(stats, player, title = 'Your rank') {
 
     const lines = [];
     if (me.rank === 1 && !tied.length) lines.push(`<span class="arrow">★</span>You're in <b>first place!</b>`);
-    if (tied.length) lines.push(`<span class="arrow">=</span>Tied with ${listJoin(tied.map(t => `<b>${esc(t)}</b>`))}`);
+    if (tied.length) lines.push(`<span class="arrow">=</span>Tied with ${listJoin(tied.map(t => `<b>${esc(nameOf(t))}</b>`))}`);
     if (nextUp.length) {
         const gap = nextUp[0].value - me.value;
-        lines.push(`<span class="arrow">▲</span>${plural(gap,'win')} behind ${listJoin(nextUp.map(r => `<b>${esc(r.player)}</b>`))} (${ordinal(nextUp[0].rank)})`);
+        lines.push(`<span class="arrow">▲</span>${plural(gap,'win')} behind ${listJoin(nextUp.map(r => `<b>${esc(nameOf(r.player))}</b>`))} (${ordinal(nextUp[0].rank)})`);
     }
     if (nextDown.length) {
         const gap = me.value - nextDown[0].value;
-        lines.push(`<span class="arrow">▼</span>${plural(gap,'win')} ahead of ${listJoin(nextDown.map(r => `<b>${esc(r.player)}</b>`))} (${ordinal(nextDown[0].rank)})`);
+        lines.push(`<span class="arrow">▼</span>${plural(gap,'win')} ahead of ${listJoin(nextDown.map(r => `<b>${esc(nameOf(r.player))}</b>`))} (${ordinal(nextDown[0].rank)})`);
     }
 
     return `<div class="hero">
@@ -754,7 +761,7 @@ function barRow(trAttrs, name, value, max, lead = '') {
 function nearTable(stats, player) {
     const top = stats.ranked[0].value || 1;
     const rows = buildWindow(stats.ranked, player, 5).map(r =>
-        barRow(r.player === player ? 'class="me"' : '', esc(r.player), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
+        barRow(r.player === player ? 'class="me"' : '', esc(nameOf(r.player)), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
     return `<div class="col"><h3>Standings near you</h3><table class="bars">${rows}</table></div>`;
 }
 
@@ -914,7 +921,7 @@ function buddies(stats, player) {
         .sort((a,b) => b.n - a.n || a.p.localeCompare(b.p))
         .slice(0, 10);
     const body = list.length
-        ? `<table class="bars buddies">${list.map(x => barRow('', esc(x.p), x.n, list[0].n)).join('')}</table>`
+        ? `<table class="bars buddies">${list.map(x => barRow('', esc(nameOf(x.p)), x.n, list[0].n)).join('')}</table>`
         : `<p class="muted">No shared cards yet.</p>`;
     return `<div class="col"><h3>Your card buddies</h3>${body}
         <p class="muted small" style="margin-top:4px">Counts the times one of you signed a card the other had already signed.</p></div>`;
@@ -1032,13 +1039,13 @@ let linkCode = '';
 let player = '';
 let expires = null;
 
-async function api(action) {
+async function api(action, extra = {}) {
   let res;
   try {
     const r = await fetch(SCRIPT_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },   // skips the CORS preflight
-      body: JSON.stringify({ action, code: linkCode }),
+      body: JSON.stringify({ action, code: linkCode, ...extra }),
     });
     res = await r.json();
   } catch (e) {
@@ -1066,20 +1073,53 @@ function showGate(kind) {
     </div>`;
 }
 
+// Preview links: pick whose report to see. The sheet sends that player's view, so
+// hidden players show exactly as that player would see them.
+const VIEW_AS_STORE = 'spicyUnoPreviewAs';
+function renderPreviewBar(preview) {
+  const sel = document.getElementById('viewAs');
+  const hidden = new Set(preview.hidden || []);
+  sel.innerHTML = `<option value="">View as…</option>` + (preview.players || []).map(p =>
+    `<option value="${esc(p)}"${p === player ? ' selected' : ''}>${esc(p)}${hidden.has(p) ? ' (hidden)' : ''}</option>`).join('');
+  sel.hidden = false;
+}
+function viewAs(name) {
+  try { localStorage.setItem(VIEW_AS_STORE, name); } catch (e) {}
+  document.getElementById('tabs').hidden = true;
+  document.getElementById('content').innerHTML = `<div class="empty-state"><strong>Opening ${esc(name)}'s report…</strong>Adding up every era.</div>`;
+  api('reportOpen', { as: name }).then(render).catch(e => { console.error(e); showGate(e.message); });
+}
+
 function render(res) {
   player = String(res.player || '');
   expires = res.expires ? new Date(res.expires) : null;
-  document.getElementById('kicker').textContent = `Spicy Uno · ${player}`;
-  document.title = `${player} · Spicy Uno Report`;
-  document.getElementById('intro').textContent = `${player}, here are your wins, ranks and best moments in every era you've signed.` +
-    (expires ? ` This link works until ${expires.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.` : '');
+  const until = expires ? ` This link works until ${expires.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}.` : '';
+  if (res.preview) {
+    renderPreviewBar(res.preview);
+    const hidden = res.preview.hidden || [];
+    document.getElementById('kicker').textContent = player ? `Spicy Uno · Preview as ${player}` : 'Spicy Uno · Preview';
+    document.title = player ? `${player} · Report preview` : 'Report preview';
+    document.getElementById('intro').textContent = (player
+      ? `This is ${player}'s report, exactly as their own link shows it.`
+      : 'Pick a player up top to see their report as their own link shows it.') +
+      ` Hidden: ${hidden.length ? listJoin(hidden) : 'nobody'}.` + until;
+    if (!player) {
+      document.getElementById('tabs').hidden = true;
+      document.getElementById('content').innerHTML = '';
+      return;
+    }
+  } else {
+    document.getElementById('kicker').textContent = `Spicy Uno · ${player}`;
+    document.title = `${player} · Spicy Uno Report`;
+    document.getElementById('intro').textContent = `${player}, here are your wins, ranks and best moments in every era you've signed.` + until;
+  }
 
   // Each deck's signed wins as rows, in date order (then by win number)
   const decks = (res.decks || []).filter(d => DECKS[d.id])
     .sort((a, b) => DECK_ORDER.indexOf(a.id) - DECK_ORDER.indexOf(b.id))
     .map(d => ({
       id: d.id,
-      rows: (d.wins || []).map(w => [String(w.id), String(w.color), String(w.value), String(w.signer), keyToMdy(dayKey(w.date)), String(w.cardId), d.id])
+      rows: (d.wins || []).map(w => [String(w.id), String(w.color), String(w.value), w.hidden ? HIDDEN + w.hidden : String(w.signer), keyToMdy(dayKey(w.date)), String(w.cardId), d.id])
         .filter(r => r[3] && r[4])
         .sort((a, b) => (parseMDY(a[4]) - parseMDY(b[4])) || (Number(a[0]) - Number(b[0]))),
     }))
@@ -1121,7 +1161,11 @@ function render(res) {
   linkCode = (/^#([A-Za-z0-9]{12})$/.exec(location.hash) || [])[1] || '';
   if (!linkCode) { showGate('none'); return; }
   document.getElementById('content').innerHTML = '<div class="empty-state"><strong>Opening your report…</strong>Adding up every era.</div>';
-  api('reportOpen')
+  document.getElementById('viewAs').addEventListener('change', e => { if (e.target.value) viewAs(e.target.value); });
+  // A preview link reopens on the player picked last time
+  let as = '';
+  try { as = localStorage.getItem(VIEW_AS_STORE) || ''; } catch (e) {}
+  api('reportOpen', as ? { as } : {})
     .then(render)
     .catch(e => { console.error(e); showGate(e.message); });
   setInterval(() => { if (expires && Date.now() > expires) showGate('expired'); }, 60000);

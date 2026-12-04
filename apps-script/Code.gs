@@ -13,13 +13,16 @@
 // that hasn't expired, and a code can only change wins dated within its own days.
 // Audit links (stewbs.com/audit) are the exception: they can fix any win in their deck.
 // Report links (stewbs.com/report) belong to one player and only read: they show that
-// player's stats for every deck they've signed.
+// player's stats for every deck they've signed. Players ticked Hidden in the Players tab
+// show as "Hidden player" to everyone except themselves and the names in their Shown to.
+// Preview links open the same page for any player ("View as"), to check what they'd see.
 
 const SITE_URL = 'https://stewbs.com/signatures#';
 const AUDIT_URL = 'https://stewbs.com/audit#';
 const REPORT_URL = 'https://stewbs.com/report#';
 const LINKS_TAB = 'Links';
 const AUDIT_TAB = 'Audit';
+const PLAYERS_TAB = 'Players';
 // Columns A–J. "To", "Kind" and "Player" come last so older links still read correctly
 // (an empty To means a one-day link; an empty Kind means a normal logging link).
 // Report links have Deck "all" and the player's name in Player.
@@ -29,21 +32,28 @@ const WIN_HEADERS = ['ID', 'Color', 'Value', 'Signer', 'Date', 'Card ID'];
 // signatures when it was marked, so the audit page can tell when a card changed afterwards. Color and value are part of
 // the key because a mislogged win can share a card ID with a card of another value.
 const AUDIT_HEADERS = ['Deck', 'Color', 'Value', 'Card ID', 'Status', 'Fingerprint', 'Reviewed'];
+// One row per player. Hidden is a checkbox; Shown to lists who still sees their name
+// (e.g. "Ann, Kim"), comma-separated.
+const PLAYER_HEADERS = ['Player', 'Hidden', 'Shown to'];
 const LINK_HOURS = 24;     // a link works for this long after it's first opened
 const AUDIT_HOURS = 168;   // an audit link works for a week after it's first opened
 const REPORT_HOURS = 90 * 24;  // a report link works for 90 days after it's first opened
+const PREVIEW_HOURS = 168;     // a preview link (any player's report) works for a week
 const UNOPENED_DAYS = 14;  // a link nobody opens stops working after this
 const MAX_PER_DAY_LINKS = 31;
 const MAX_NAME = 40;
 
 // Must match DECKS in signatures.html, audit.html and report.html
 // Oldest first. The IDs are saved in links, so they never change (gridfetti is 3.0).
+// `snapshots`: counted from the cards now and then, not logged as played. Nobody plays
+// these any more, so they get audit links but no logging links, and an audit can only
+// date a win to one of the deck's snapshots.
 const DECKS = {
-  classic:    { tab: 'Classic',       colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
-  gridfetti1: { tab: 'Gridfetti 1.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
-  gridfetti2: { tab: 'Gridfetti 2.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
-  harvest:    { tab: 'Harvest',       colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'] },
-  discolight: { tab: 'Discolight',    colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'] },
+  classic:    { tab: 'Classic',       colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'], snapshots: true },
+  gridfetti1: { tab: 'Gridfetti 1.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], snapshots: true },
+  gridfetti2: { tab: 'Gridfetti 2.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'], snapshots: true },
+  harvest:    { tab: 'Harvest',       colors: ['Banana', 'Berry', 'Orange', 'Plum', 'Wild'], snapshots: true },
+  discolight: { tab: 'Discolight',    colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], snapshots: true },
   gridfetti:  { tab: 'Gridfetti 3.0', colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'] },
   matrix:     { tab: 'Matrix',        colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
   winning:    { tab: '#Winning',      colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'] },
@@ -86,7 +96,8 @@ function doPost(e) {
       : has(ACTIONS, req.action) ? ACTIONS[req.action] : null;
     if (!handler) throw new ApiError('bad-request');
     const opening = req.action === 'open' || req.action === 'auditOpen' || req.action === 'reportOpen';
-    const link = checkLink(req.code, opening, kind);
+    // A preview link opens the report page too
+    const link = checkLink(req.code, opening, kind === 'report' ? ['report', 'preview'] : [kind]);
     return json(Object.assign({ ok: true }, handler(link, req)));
   } catch (err) {
     if (err instanceof ApiError) return json({ ok: false, error: err.code });
@@ -209,6 +220,8 @@ const AUDIT_ACTIONS = {
 
     const sheet = deckSheet(link.deck);
     let wins = readWins(link.deck);
+    // A snapshot deck's wins can only be dated to one of its snapshots
+    const snapKeys = deck.snapshots ? wins.reduce((o, w) => { o[dayKey(w.date)] = true; return o; }, {}) : null;
     const seen = {};
     const edits = [], adds = [], deletes = [];
     // Check everything before writing anything
@@ -230,6 +243,7 @@ const AUDIT_ACTIONS = {
       const cardId = cleanText(op.cardId, 16);
       const key = dayKey(op.date);
       if (!signer || signer === '?' || !validCardId(cardId) || !key) throw new ApiError('bad-request');
+      if (snapKeys && !snapKeys[key]) throw new ApiError('bad-request');
       const row = [asText(signer), keyToMdy(key), asText(cardId)];
       if (win) edits.push({ win: win, row: row });
       else adds.push(row);
@@ -278,20 +292,77 @@ const AUDIT_ACTIONS = {
 const REPORT_ACTIONS = {
   // Every deck's signed wins (everyone's, since ranks and buddies need them).
   // The page works out the player's stats.
-  reportOpen(link) {
-    const ss = SpreadsheetApp.getActive();
-    return {
-      player: link.player,
-      expires: link.expires ? link.expires.toISOString() : null,
-      decks: Object.keys(DECKS).filter(id => ss.getSheetByName(DECKS[id].tab)).map(id => ({
-        id: id,
-        wins: readWins(id).filter(isSigned).map(w => ({
-          id: w.id, color: w.color, value: w.value, signer: w.signer, date: w.date, cardId: w.cardId,
-        })),
-      })),
+  // A preview link names the player in req.as ("View as"), and also gets everyone's names
+  // and who's hidden. Without req.as it gets just the names, for the page to pick from.
+  reportOpen(link, req) {
+    const expires = link.expires ? link.expires.toISOString() : null;
+    if (link.kind !== 'preview') return Object.assign({ player: link.player, expires: expires }, reportData(link.player));
+    const players = allSigners();
+    const hidden = hiddenPlayers();
+    const as = String(req.as == null ? '' : req.as);
+    const res = {
+      expires: expires,
+      preview: { players: players, hidden: players.filter(p => hidden[p.toLowerCase()]) },
+      player: players.indexOf(as) === -1 ? '' : as,
     };
+    return res.player ? Object.assign(res, reportData(res.player)) : Object.assign(res, { decks: [] });
   },
 };
+
+// Every deck's signed wins as `viewer` may see them. A hidden player's name is never sent:
+// their wins come with `hidden: n` instead (n numbers them for this response only, in a
+// random order), so the page can still rank them, as "Hidden player".
+function reportData(viewer) {
+  const ss = SpreadsheetApp.getActive();
+  const hidden = hiddenFrom(viewer);
+  const ids = {};
+  shuffle(Object.keys(hidden)).forEach((name, i) => { ids[name] = i + 1; });
+  return {
+    decks: Object.keys(DECKS).filter(id => ss.getSheetByName(DECKS[id].tab)).map(id => ({
+      id: id,
+      wins: readWins(id).filter(isSigned).map(w => {
+        const out = { id: w.id, color: w.color, value: w.value, signer: w.signer, date: w.date, cardId: w.cardId };
+        const n = ids[w.signer.toLowerCase()];
+        if (n) { out.signer = ''; out.hidden = n; }
+        return out;
+      }),
+    })),
+  };
+}
+
+// Hidden players (lowercased name → their Shown to names, lowercased), from the Players tab
+function hiddenPlayers() {
+  const s = SpreadsheetApp.getActive().getSheetByName(PLAYERS_TAB);
+  const out = {};
+  if (!s || s.getLastRow() < 2) return out;
+  s.getRange(2, 1, s.getLastRow() - 1, PLAYER_HEADERS.length).getValues().forEach(r => {
+    const name = String(r[0]).trim().toLowerCase();
+    const on = r[1] === true || /^(true|yes|y|x)$/i.test(String(r[1]).trim());
+    if (!name || !on) return;
+    out[name] = String(r[2]).split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+  });
+  return out;
+}
+
+// The hidden players `viewer` can't see: everyone hidden, except themselves and anyone
+// whose Shown to names them
+function hiddenFrom(viewer) {
+  const me = String(viewer || '').trim().toLowerCase();
+  const all = hiddenPlayers();
+  const out = {};
+  Object.keys(all).forEach(name => {
+    if (name !== me && all[name].indexOf(me) === -1) out[name] = true;
+  });
+  return out;
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
 
 function auditInfo(link, wins) {
   const audit = auditSheet();
@@ -309,7 +380,7 @@ function auditInfo(link, wins) {
 
 const isSigned = w => !!w.cardId && !!w.signer && w.signer !== '?';
 
-// A card's signatures as one string: "12:Bella:2026-10-30|40:Cole:2026-11-02".
+// A card's signatures as one string: "12:Ann:2026-10-30|40:Bo:2026-11-02".
 // Must match fingerprint() in audit.html.
 function fingerprint(wins, color, value, cid) {
   return wins.filter(w => w.color === color && w.value === value && w.cardId === cid && isSigned(w))
@@ -365,11 +436,11 @@ function linkFromRow(r) {
   };
 }
 
-// Finds the link for a code and checks it's still good, and that it's the right kind
-// (an audit link on the logging page doesn't work, and the other way round).
-// Opening a link for the first time starts its clock: 24 hours, a week for audits,
-// or 90 days for reports.
-function checkLink(code, opening, kind) {
+// Finds the link for a code and checks it's still good, and that it's one of the right
+// kinds (an audit link on the logging page doesn't work, and the other way round).
+// Opening a link for the first time starts its clock: 24 hours, a week for audits and
+// previews, or 90 days for reports.
+function checkLink(code, opening, kinds) {
   if (typeof code !== 'string' || !/^[A-Za-z0-9]{12}$/.test(code)) throw new ApiError('invalid-link');
   const sheet = linksSheet();
   const rows = sheet.getDataRange().getValues();
@@ -377,13 +448,14 @@ function checkLink(code, opening, kind) {
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][0]) !== code) continue;
     const link = linkFromRow(rows[i]);
-    if (link.kind !== (kind || '')) throw new ApiError('invalid-link');
-    if (link.kind === 'report' ? !link.player : !DECKS[link.deck]) throw new ApiError('invalid-link');
+    if (kinds.indexOf(link.kind) === -1) throw new ApiError('invalid-link');
+    if (link.kind === 'report' ? !link.player : link.kind !== 'preview' && !DECKS[link.deck]) throw new ApiError('invalid-link');
     if (!link.kind && !link.fromKey) throw new ApiError('invalid-link');
     if (!link.firstOpened) {
       if (!isDate(link.created) || now - link.created > UNOPENED_DAYS * 864e5) throw new ApiError('expired');
       if (!opening) throw new ApiError('invalid-link');
-      const hours = link.kind === 'audit' ? AUDIT_HOURS : link.kind === 'report' ? REPORT_HOURS : LINK_HOURS;
+      const hours = link.kind === 'audit' ? AUDIT_HOURS : link.kind === 'report' ? REPORT_HOURS
+        : link.kind === 'preview' ? PREVIEW_HOURS : LINK_HOURS;
       link.expires = new Date(now.getTime() + hours * 36e5);
       sheet.getRange(i + 1, 5, 1, 2).setValues([[now, link.expires]]);
     }
@@ -416,6 +488,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('Spicy Uno')
     .addItem('Share links…', 'showLinkDialog')
     .addItem('Set up tabs', 'setUpTabs')
+    .addItem('Update player list', 'updatePlayerList')
     .addToUi();
 }
 
@@ -444,7 +517,41 @@ function setUpTabs() {
     auditSheet();
     made.push(AUDIT_TAB + ' (hidden)');
   }
+  if (!ss.getSheetByName(PLAYERS_TAB)) {
+    addMissingPlayers();
+    made.push(PLAYERS_TAB);
+  }
   SpreadsheetApp.getUi().alert(made.length ? 'Added tabs: ' + made.join(', ') : 'All tabs already exist.');
+}
+
+// Menu: add anyone who has signed a card but isn't in the Players tab yet
+function updatePlayerList() {
+  const added = addMissingPlayers();
+  SpreadsheetApp.getUi().alert(added.length ? 'Added ' + added.length + ': ' + added.join(', ') : 'Everyone is already in the Players tab.');
+}
+
+// The Players tab (made the first time it's needed), with a row for every signer.
+// Returns the names it added.
+function addMissingPlayers() {
+  const ss = SpreadsheetApp.getActive();
+  let s = ss.getSheetByName(PLAYERS_TAB);
+  if (!s) {
+    s = ss.insertSheet(PLAYERS_TAB);
+    s.getRange('A:A').setNumberFormat('@');
+    s.getRange('C:C').setNumberFormat('@');
+    s.getRange(1, 1, 1, PLAYER_HEADERS.length).setValues([PLAYER_HEADERS]).setFontWeight('bold');
+    s.setFrozenRows(1);
+  }
+  const have = {};
+  if (s.getLastRow() > 1) s.getRange(2, 1, s.getLastRow() - 1, 1).getValues()
+    .forEach(r => { have[String(r[0]).trim().toLowerCase()] = true; });
+  const added = allSigners().filter(p => !have[p.toLowerCase()]);
+  if (added.length) {
+    const row = Math.max(s.getLastRow(), 1) + 1;
+    s.getRange(row, 1, added.length, 1).setValues(added.map(p => [asText(p)]));
+    s.getRange(row, 2, added.length, 1).insertCheckboxes();
+  }
+  return added;
 }
 
 function showLinkDialog() {
@@ -463,6 +570,8 @@ function dialogData() {
     decks: Object.keys(DECKS).map(id => {
       // A deck without its tab yet is listed, but can't get links until Set up tabs makes it
       if (!ss.getSheetByName(DECKS[id].tab)) return { id: id, name: DECKS[id].tab, from: to, to: to, missing: true };
+      // Old decks only get audit links, so there are no days to work out
+      if (DECKS[id].snapshots) return { id: id, name: DECKS[id].tab, from: to, to: to, old: true };
       const latest = latestDay(id);
       let from = latest ? nextWeekday(latest) : to;
       if (from > to) from = to;  // already caught up
@@ -488,6 +597,7 @@ function allSigners() {
 // Dates come in as YYYY-MM-DD from the date inputs. Overlapping links are allowed.
 function createShareLinks(deck, fromIso, toIso, perDay, skipWeekends) {
   if (!DECKS[deck]) throw new Error('Unknown deck.');
+  if (DECKS[deck].snapshots) throw new Error(DECKS[deck].tab + " isn't played any more, so it only gets audit links.");
   const fromKey = isoKey(fromIso), toKey = isoKey(toIso);
   if (!fromKey || !toKey) throw new Error('Pick both days.');
   if (fromKey > toKey) throw new Error('"From" has to be on or before "To".');
@@ -562,6 +672,24 @@ function createReportLink(player) {
   }
 }
 
+// Called from the dialog: one read-only link that shows any player's report, for a week
+function createPreviewLink() {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const sheet = linksSheet();
+    ensureLinkHeaders(sheet);
+    const row = Math.max(sheet.getLastRow(), 1) + 1;
+    const code = newCode();
+    sheet.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[code, 'all', '']]);
+    sheet.getRange(row, 4, 1, 4).setValues([[new Date(), '', '', '']]);
+    sheet.getRange(row, 8, 1, 3).setNumberFormat('@').setValues([['', 'preview', '']]);
+    return { deck: 'All eras', links: [{ url: REPORT_URL + code, label: 'Report preview · any player' }], active: activeLinks() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // Links tabs made before To, Kind and Player existed get their headers
 function ensureLinkHeaders(sheet) {
   if (!sheet.getRange(1, 8).getValue()) sheet.getRange(1, 8).setValue('To').setFontWeight('bold');
@@ -591,18 +719,20 @@ function activeLinks() {
   const tz = sheetTz();
   return linksSheet().getDataRange().getValues().slice(1)
     .map(linkFromRow)
-    .filter(l => (l.kind === 'report' ? !!l.player : DECKS[l.deck] && (l.fromKey || l.kind === 'audit')) && linkUsable(l, now))
+    .filter(l => (l.kind === 'report' ? !!l.player : l.kind === 'preview' ? true
+      : DECKS[l.deck] && (l.fromKey || l.kind === 'audit')) && linkUsable(l, now))
     .reverse()
     .map(l => {
-      const audit = l.kind === 'audit', report = l.kind === 'report';
+      const audit = l.kind === 'audit', report = l.kind === 'report', preview = l.kind === 'preview';
       return {
         code: l.code,
-        url: (audit ? AUDIT_URL : report ? REPORT_URL : SITE_URL) + l.code,
-        deck: report ? 'All eras' : DECKS[l.deck].tab,
-        label: audit ? 'Audit link' : report ? 'Report · ' + l.player : rangeLabel(l.fromKey, l.toKey),
+        url: (audit ? AUDIT_URL : report || preview ? REPORT_URL : SITE_URL) + l.code,
+        deck: report || preview ? 'All eras' : DECKS[l.deck].tab,
+        label: audit ? 'Audit link' : report ? 'Report · ' + l.player : preview ? 'Report preview · any player'
+          : rangeLabel(l.fromKey, l.toKey),
         status: l.firstOpened
-          ? 'Works until ' + Utilities.formatDate(l.expires, tz, report ? 'EEE MMM d' : audit ? 'EEE MMM d h:mm a' : 'EEE h:mm a')
-          : audit ? 'Not opened yet · works 7 days once opened'
+          ? 'Works until ' + Utilities.formatDate(l.expires, tz, report ? 'EEE MMM d' : audit || preview ? 'EEE MMM d h:mm a' : 'EEE h:mm a')
+          : audit || preview ? 'Not opened yet · works 7 days once opened'
           : report ? 'Not opened yet · works 90 days once opened' : 'Not opened yet',
       };
     });
