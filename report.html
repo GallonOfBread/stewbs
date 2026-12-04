@@ -81,6 +81,7 @@
   .rank-big sup { font-size: .5em; }
   .rank-big .place { font-size: .55em; font-weight: 700; color: var(--text); margin-left: 4px; }
   .rank-big .place.tied { margin: 0 6px 0 0; }
+  .rank-big .medal { display: inline-block; padding: .04em .16em .02em; border-radius: .16em; }
   .rank-sub { font-size: 1em; margin: .25em 0 .5em; }
   .rank-line { margin-bottom: .2em; }
   .rank-line .arrow { display: inline-block; width: 1.2em; color: var(--muted); }
@@ -95,8 +96,8 @@
   table.bars tr.me td { font-weight: 700; background: var(--tint); }
   table.bars tr.me td.rk { color: var(--text); }
   .bar-track { height: 11px; }
-  .bar-fill  { height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 40%, transparent); }
-  tr.me .bar-fill { background: var(--accent); }
+  .bar-fill  { height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--bar, var(--accent)) var(--bar-mix, 40%), transparent); }
+  tr.me .bar-fill { background: var(--bar, var(--accent)); }
   table.buddies .bar-fill { background: #497b5a; }
   table.eras .bar-fill { background: var(--suit); }
   .era-link { font: inherit; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
@@ -229,7 +230,9 @@ const MONTH_FULL  = { "01":"January","02":"February","03":"March","04":"April","
                       "07":"July","08":"August","09":"September","10":"October","11":"November","12":"December" };
 const DAY_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DAY_FULL  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-const NEIGHBOR_COLORS = ['#5b9bc6', '#497b5a', '#b0af1e', '#8a8a8a'];
+// Rank chart lines for the players near you, in order of preference. Any that look like a
+// medal color in use are skipped.
+const NEIGHBOR_COLORS = ['#5b9bc6', '#497b5a', '#b0af1e', '#8a8a8a', '#8e6bb8', '#c4708f', '#3f8f8a', '#9c7a4f'];
 
 const SCORE = {
     OVERALL_RECORD: 120, DECK_RECORD: 110, PERSONAL_RECORD: 90,
@@ -259,11 +262,6 @@ function suitColor(color, deck = CUR.deck) {
   const hit = (deck && find(UNO_DECKS[DECKS[deck].scheme])) || Object.values(UNO_DECKS).map(find).find(Boolean);
   return hit ? hit[1] : WILD_COLOR;
 }
-// The suit a deck's logo highlights, for its bar in "Wins by era"
-function deckColor(deck) {
-  const s = UNO_DECKS[DECKS[deck].scheme];
-  return s ? s[s.h][1] : WILD_COLOR;
-}
 const colorCtx = document.createElement('canvas').getContext('2d');
 function textOn(color) {
   colorCtx.fillStyle = '#000'; colorCtx.fillStyle = color;   // normalises names like "Blue" to #rrggbb
@@ -276,6 +274,51 @@ function suitStyle(color) {
   const c = suitColor(color);
   return `--suit:${esc(c)};--on:${textOn(c)}`;
 }
+
+// ── Picking colors ─────────────────────────────────────────────────────────
+// Distances are in CIELAB, which roughly matches how different two colors look
+function hexOf(color) { colorCtx.fillStyle = '#000'; colorCtx.fillStyle = color; return colorCtx.fillStyle; }
+function labOf(color) {
+  const hex = hexOf(color);
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const f = t => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  const X = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const Y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const Z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+}
+const colorGap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const deckSuits = id => { const sc = UNO_DECKS[DECKS[id].scheme]; return sc ? ['a', 'b', 'c', 'd'].map(k => sc[k][1]) : [WILD_COLOR]; };
+
+// One suit color per deck for "Wins by era": every way of picking one suit from each deck
+// is tried, and the one whose two closest colors are furthest apart wins (then the one
+// that's most spread out overall). Decks sharing a scheme, like the Gridfettis, get
+// different suits.
+function eraColors(ids) {
+  const opts = ids.map(id => deckSuits(id).map(c => ({ c, lab: labOf(c) })));
+  let best = null, bestMin = -1, bestSum = -1;
+  const pick = [];
+  (function walk(i) {
+    if (i === ids.length) {
+      let min = Infinity, sum = 0;
+      for (let a = 0; a < pick.length; a++) for (let b = a + 1; b < pick.length; b++) {
+        const d = colorGap(pick[a].lab, pick[b].lab);
+        if (d < min) min = d;
+        sum += d;
+      }
+      if (min > bestMin || (min === bestMin && sum > bestSum)) { best = pick.map(p => p.c); bestMin = min; bestSum = sum; }
+      return;
+    }
+    for (const o of opts[i]) { pick.push(o); walk(i + 1); pick.pop(); }
+  })(0);
+  return Object.fromEntries(ids.map((id, i) => [id, best ? best[i] : WILD_COLOR]));
+}
+
+// 1st, 2nd and 3rd place colors: gold, silver and bronze, the same in every deck.
+// They work on light and dark backgrounds.
+const MEDALS = ['#d4a917', '#a9b0b6', '#c07a3e'];
+const medalFor = rank => rank >= 1 && rank <= 3 ? MEDALS[rank - 1] : null;
 
 // "10/30/26", "10/30/2026" and "Wed Nov 18 2026 00:00:00 GMT-0600" become "2026-10-30"
 function dayKey(v) {
@@ -505,9 +548,17 @@ function svgRankChart(periods, stats, player, width = 440, height = 140) {
     const x = i => L + (n <= 1 ? iw/2 : i * iw / (n-1));
     const y = r => T + (r-1) * ih / (top-1);
     const near = buildWindow(stats.ranked, player, 5);
+    // Top 3 get their place's color; the others get neighbor colors that don't look like
+    // a medal on screen; the player's own line is the accent unless they're top 3
+    const medals = near.map(r => medalFor(r.rank)).filter(Boolean).map(labOf);
+    const free = NEIGHBOR_COLORS.filter(c => medals.every(m => colorGap(labOf(c), m) > 30));
+    const others = free.length ? free : NEIGHBOR_COLORS;
     let k = 0;
-    const series = near.map(r => ({ ...r, me: r.player === player,
-                                     color: r.player === player ? null : NEIGHBOR_COLORS[k++] }));
+    const series = near.map(r => {
+        const me = r.player === player, medal = medalFor(r.rank);
+        return { ...r, me, color: medal || (me ? null : others[k++ % others.length]) };
+    });
+    const strokeOf = se => se.color ? `style="stroke:${se.color}"` : 'class="me"';
 
     let s = `<svg class="chart" width="100%" viewBox="0 0 ${width} ${height}" style="max-width:${width + 80}px" role="img">`;
     const step = top > 40 ? 10 : 5;
@@ -534,16 +585,16 @@ function svgRankChart(periods, stats, player, width = 440, height = 140) {
     // others first, player last so their line sits on top
     for (const se of [...series.filter(q => !q.me), ...series.filter(q => q.me)]) {
         const pts = periods.ranks[se.player].map((r, i) => r ? `${x(i)},${y(r)}` : null).filter(Boolean);
-        const stroke = se.me ? 'class="me"' : `stroke="${se.color}" stroke-opacity="0.9"`;
+        const stroke = `${strokeOf(se)}${se.me ? '' : ' stroke-opacity="0.9"'}`;
         if (pts.length > 1)
             s += `<polyline fill="none" ${stroke} stroke-width="${se.me ? 3 : 1.6}" stroke-linejoin="round" points="${pts.join(' ')}"/>`;
         const last = periods.ranks[se.player][n-1];
-        if (last) s += `<circle cx="${x(n-1)}" cy="${y(last)}" r="${se.me ? 4.5 : 2.5}" ${se.me ? 'class="me-dot"' : `fill="${se.color}"`}/>`;
+        if (last) s += `<circle cx="${x(n-1)}" cy="${y(last)}" r="${se.me ? 4.5 : 2.5}" ${se.color ? `style="fill:${se.color}"` : 'class="me-dot"'}/>`;
     }
     // legend, in current rank order
     series.forEach((se, i) => {
         const ly = T + 6 + i * 16, lx = L + iw + 14;
-        s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${se.me ? 'class="me"' : `stroke="${se.color}"`} stroke-width="${se.me ? 3 : 2}"/>`;
+        s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${strokeOf(se)} stroke-width="${se.me ? 3 : 2}"/>`;
         s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${ordinal(se.rank)} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
     });
     return s + `</svg>`;
@@ -739,7 +790,9 @@ function rankHero(stats, player, title = 'Your rank') {
 
     return `<div class="hero">
         <h3>${title}</h3>
-        <div class="rank-big">${tied.length ? '<span class="place tied">Tied</span>' : ''}${ordinalHtml(me.rank)}<span class="place">place</span></div>
+        <div class="rank-big">${tied.length ? '<span class="place tied">Tied</span>' : ''}${medalFor(me.rank)
+            ? `<span class="medal" style="background:${medalFor(me.rank)};color:${textOn(medalFor(me.rank))}">${ordinalHtml(me.rank)}</span>`
+            : ordinalHtml(me.rank)}<span class="place">place</span></div>
         <div class="rank-sub">out of ${N} players &nbsp;·&nbsp; <b>${plural(me.value,'win')}</b> total</div>
         ${lines.map(l => `<div class="rank-line">${l}</div>`).join('')}
     </div>`;
@@ -761,7 +814,7 @@ function barRow(trAttrs, name, value, max, lead = '') {
 function nearTable(stats, player) {
     const top = stats.ranked[0].value || 1;
     const rows = buildWindow(stats.ranked, player, 5).map(r =>
-        barRow(r.player === player ? 'class="me"' : '', esc(nameOf(r.player)), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
+        barRow(`${r.player === player ? 'class="me"' : ''}${medalFor(r.rank) ? ` style="--bar:${medalFor(r.rank)};--bar-mix:65%"` : ''}`, esc(nameOf(r.player)), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
     return `<div class="col"><h3>Standings near you</h3><table class="bars">${rows}</table></div>`;
 }
 
@@ -905,11 +958,12 @@ function monthChart(stats, player) {
 function erasChart(stats, player, decksWithWins, eras) {
     const s = stats.per[player];
     const max = Math.max(1, ...decksWithWins.map(id => s.byDeck[id] || 0));
+    const colors = eraColors(decksWithWins);
     const rows = decksWithWins.map(id => {
         const name = eras.includes(id)
             ? `<button type="button" class="era-link" data-tab="${id}">${esc(DECKS[id].name)}</button>`
             : `<span class="muted">${esc(DECKS[id].name)}</span>`;
-        return barRow(`class="suit" style="--suit:${deckColor(id)}"`, name, s.byDeck[id] || 0, max);
+        return barRow(`class="suit" style="--suit:${colors[id]}"`, name, s.byDeck[id] || 0, max);
     }).join('');
     return `<div class="col"><h3>Wins by era</h3><table class="bars eras">${rows}</table></div>`;
 }
