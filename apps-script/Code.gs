@@ -1,25 +1,25 @@
-// Spicy Uno signatures: the API behind stewbs.com/signatures, plus the share-link menu.
+// Spicy Uno signatures: the API behind stewbs.com/sign, plus the share-link menu.
 //
 // Setup (once, in the spreadsheet):
 //   1. Extensions → Apps Script. Paste this file as Code.gs, and LinkDialog.html as an
 //      HTML file named LinkDialog. Save.
 //   2. Reload the spreadsheet, then use Spicy Uno → Set up tabs.
 //   3. Deploy → New deployment → Web app. Execute as: Me. Who has access: Anyone.
-//      Copy the web app URL into PROD_API in signatures.html.
+//      Copy the web app URL into PROD_API in sign.html.
 //   Later code changes: Deploy → Manage deployments → pencil → Version: New version.
 //   That keeps the same URL. (The spreadsheet menu always runs the latest saved code.)
 //
 // Anyone can call the web app URL, but every request needs a code from the Links tab
 // that hasn't expired, and a code can only change wins dated within its own days.
 // Audit links (stewbs.com/audit) are the exception: they can fix any win in their deck.
-// Report links (stewbs.com/report) belong to one player and only read: they show that
+// Report links (stewbs.com/stats) belong to one player and only read: they show that
 // player's stats for every deck they've signed. Players ticked Hidden in the Players tab
 // show as "Hidden player" to everyone except themselves and the names in their Shown to.
 // Preview links open the same page for any player ("View as"), to check what they'd see.
 
-const SITE_URL = 'https://stewbs.com/signatures#';
+const SITE_URL = 'https://stewbs.com/sign#';
 const AUDIT_URL = 'https://stewbs.com/audit#';
-const REPORT_URL = 'https://stewbs.com/report#';
+const REPORT_URL = 'https://stewbs.com/stats#';
 const LINKS_TAB = 'Links';
 const AUDIT_TAB = 'Audit';
 const PLAYERS_TAB = 'Players';
@@ -43,7 +43,7 @@ const UNOPENED_DAYS = 14;  // a link nobody opens stops working after this
 const MAX_PER_DAY_LINKS = 31;
 const MAX_NAME = 40;
 
-// Must match DECKS in signatures.html, audit.html and report.html
+// Must match DECKS in sign.html, audit.html and stats.html
 // Oldest first. The IDs are saved in links, so they never change (gridfetti is 3.0).
 // `snapshots`: counted from the cards now and then, not logged as played. Nobody plays
 // these any more, so they get audit links but no logging links, and an audit can only
@@ -62,7 +62,7 @@ const DECKS = {
 const DEFAULT_DECK = 'matrix';
 const VALUES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'Draw 2', 'Skip', 'Reverse'];
 const WILD_VALUES = ['Draw 4', 'Basic'];
-// Must match SUFFIX_SEQ in signatures.html
+// Must match SUFFIX_SEQ in sign.html
 const SUFFIX_SEQ = '123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ@#$%!&()*+-/;<=>?^|~0αβγδεζηθικλμνξοπρστυφχψω';
 
 class ApiError extends Error {
