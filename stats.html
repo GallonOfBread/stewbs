@@ -98,6 +98,21 @@
   .bar-fill  { height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--bar, var(--accent)) var(--bar-mix, 40%), transparent); }
   tr.me .bar-fill { background: var(--bar, var(--accent)); }
   table.buddies .bar-fill { background: var(--deck-2); }
+
+  /* Replay: an era as it stood after each game day */
+  .replay {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin: -.4em 0 1.2em; padding: 6px 0; background: var(--bg);
+  }
+  .replay.active { position: sticky; top: var(--tabs-h, 58px); z-index: 4; border-bottom: 1px solid var(--line); }
+  .replay-btn {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 14px 5px 11px; border: none; border-radius: 999px; cursor: pointer;
+    font: 700 .9em var(--font); color: var(--accent-on, #fff); background: var(--accent);
+  }
+  .replay-btn svg { width: 14px; height: 14px; fill: currentColor; }
+  .replay-range { flex: 1 1 160px; min-width: 120px; max-width: 360px; accent-color: var(--accent); }
+  .replay-day { color: var(--muted); font-size: .88em; font-variant-numeric: tabular-nums; }
+  .replaying .bar-fill { transition: width var(--step, 300ms) ease-out; }
   table.eras .bar-fill { background: var(--suit); }
   .era-link { font: inherit; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
@@ -160,6 +175,7 @@
       --accent: var(--k1-l); --accent-on: var(--on1-l); --deck-2: var(--k2-l); --deck-3: var(--k3-l); --deck-4: var(--k4-l);
       --tint: color-mix(in srgb, var(--accent) 13%, transparent);
     }
+    .replay { display: none; }
     html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { background: #fff; }
     .page { padding: 0; max-width: none; }
@@ -555,12 +571,15 @@ function svgBarChart({ labels, values, color, highlight = [], width = 230, heigh
 }
 
 /** Rank lines for the player (thick, accent) and the 4 players closest to them right now.
- *  It starts at the player's first win, and goes down only as far as the lowest rank it shows. */
-function svgRankChart(allPeriods, stats, player, width = 440, height = 140) {
+ *  It starts at the player's first win, and goes down only as far as the lowest rank it shows.
+ *  people: who to draw instead, in this order (a replay keeps today's five, so their colors stay). */
+function svgRankChart(allPeriods, stats, player, people = null, width = 440, height = 140) {
     const L = 32, R = 116, T = 10, B = 18, iw = width-L-R, ih = height-T-B;
-    const near = buildWindow(stats.ranked, player, 5);
+    const near = people
+        ? people.map(p => stats.ranked.find(r => r.player === p) || { player: p, rank: null, value: 0 })
+        : buildWindow(stats.ranked, player, 5);
     const from = Math.max(0, allPeriods.ranks[player].findIndex(r => r));
-    const ranks = Object.fromEntries(near.map(r => [r.player, allPeriods.ranks[r.player].slice(from)]));
+    const ranks = Object.fromEntries(near.map(r => [r.player, (allPeriods.ranks[r.player] || []).slice(from)]));
     const periods = { ...allPeriods, points: allPeriods.points.slice(from), ranks };
     const n = periods.points.length;
     // Lowest rank on the chart, rounded down to the next gridline (but no lower than last place)
@@ -611,7 +630,7 @@ function svgRankChart(allPeriods, stats, player, width = 440, height = 140) {
     series.forEach((se, i) => {
         const ly = T + 6 + i * 16, lx = L + iw + 14;
         s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${strokeOf(se)} stroke-width="${se.me ? 3 : 2}"/>`;
-        s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${ordinal(se.rank)} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
+        s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${se.rank ? ordinal(se.rank) : '–'} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
     });
     return s + `</svg>`;
 }
@@ -814,10 +833,10 @@ function rankHero(stats, player, title = 'Your rank') {
     </div>`;
 }
 
-function rankChart(stats, player) {
+function rankChart(stats, player, people = null) {
     const when = stats.periods.period === 'snapshot' ? 'at each snapshot' : `end of each ${stats.periods.period}`;
     return `<div class="col"><h3>How your rank has moved <span class="muted small">(${when})</span></h3>
-        ${svgRankChart(stats.periods, stats, player)}</div>`;
+        ${svgRankChart(stats.periods, stats, player, people)}</div>`;
 }
 
 // trAttrs: extra attributes for the <tr>; lead: cells before the name
@@ -830,7 +849,7 @@ function barRow(trAttrs, name, value, max, lead = '') {
 function nearTable(stats, player) {
     const top = stats.ranked[0].value || 1;
     const rows = buildWindow(stats.ranked, player, 5).map(r =>
-        barRow(`${r.player === player ? 'class="me"' : ''}${medalFor(r.rank) ? ` style="--bar:${medalFor(r.rank)};--bar-mix:65%"` : ''}`, esc(nameOf(r.player)), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
+        barRow(`data-k="${esc(r.player)}" ${r.player === player ? 'class="me"' : ''}${medalFor(r.rank) ? ` style="--bar:${medalFor(r.rank)};--bar-mix:65%"` : ''}`, esc(nameOf(r.player)), r.value, top, `<td class="rk">${ordinal(r.rank)}</td>`)).join('');
     return `<div class="col"><h3>Standings near you</h3><table class="bars">${rows}</table></div>`;
 }
 
@@ -993,7 +1012,7 @@ function buddies(stats, player) {
         .sort((a,b) => b.n - a.n || a.p.localeCompare(b.p))
         .slice(0, 10);
     const body = list.length
-        ? `<table class="bars buddies">${list.map(x => barRow('', esc(nameOf(x.p)), x.n, list[0].n)).join('')}</table>`
+        ? `<table class="bars buddies">${list.map(x => barRow(`data-k="${esc(x.p)}"`, esc(nameOf(x.p)), x.n, list[0].n)).join('')}</table>`
         : `<p class="muted">No shared cards yet.</p>`;
     return `<div class="col"><h3>Your card buddies</h3>${body}
         <p class="muted small" style="margin-top:4px">Counts the times one of you signed a card the other had already signed.</p></div>`;
@@ -1018,43 +1037,220 @@ function sectionHead(title, rows, stats, deck = null) {
 // ══════════════════════════════════════════════════════════════════
 //  SECTIONS
 // ══════════════════════════════════════════════════════════════════
-function eraSection(id, rows) {
-    CUR = { deck: id, years: spansYears(rows) };
+// An era's title line and body, drawn from its rows. A replay draws them again from the rows
+// up to one day; `events` are the era's moments (they only look back, so a replay filters them),
+// and `chartPeople` keeps today's five on the rank chart.
+function eraParts(id, rows, events, chartPeople = null) {
     const colors = DECKS[id].colors.filter(c => c !== 'Wild');
     const stats = computeStats(rows, [...colors, 'Wild']);
-    if (isSnapDeck(id)) return snapEraSection(id, rows, colors, stats);
-    stats.periods = periodRanks(rows, stats, 'week');
-    return `<section ${deckColorsAttr(id)} data-tab="${id}" role="tabpanel">
-        ${sectionHead(eraName(id), rows, stats)}
-        <div class="row">${rankHero(stats, player)}${rankChart(stats, player)}</div>
-        <div class="row">${nearTable(stats, player)}${eraFacts(stats, player)}</div>
-        <div class="row">${cardCollection(stats, player, colors)}</div>
-        <div class="row">${weekdayChart(stats, player)}${monthChart(stats, player)}</div>
-        <div class="row"><div class="col" style="flex-grow:1.35">${bestMoments(momentEvents(rows, player), false)}</div>${buddies(stats, player)}</div>
-    </section>`;
-}
-
-// A deck counted at snapshots: no days or weekdays, a stretch chart instead, and no rank
-// chart when there's only one snapshot
-function snapEraSection(id, rows, colors, stats) {
+    const moments = `<div class="row"><div class="col" style="flex-grow:1.35">${bestMoments(events, false)}</div>${buddies(stats, player)}</div>`;
+    if (!isSnapDeck(id)) {
+        stats.periods = periodRanks(rows, stats, 'week');
+        return { head: sectionHead(eraName(id), rows, stats), body: `
+            <div class="row">${rankHero(stats, player)}${rankChart(stats, player, chartPeople)}</div>
+            <div class="row">${nearTable(stats, player)}${eraFacts(stats, player)}</div>
+            <div class="row">${cardCollection(stats, player, colors)}</div>
+            <div class="row">${weekdayChart(stats, player)}${monthChart(stats, player)}</div>
+            ${moments}` };
+    }
+    // A deck counted at snapshots: no days or weekdays, a stretch chart instead, and no rank
+    // chart when there's only one snapshot
     const one = stats.allDates.length < 2;
     const hero = rankHero(stats, player, one ? `Your rank at the ${esc(longDate(stats.allDates[0]))} snapshot` : 'Your rank');
-    let body;
+    let top;
     if (one) {
-        body = `<div class="row">${hero}${nearTable(stats, player)}</div>
+        top = `<div class="row">${hero}${nearTable(stats, player)}</div>
             <div class="row">${snapFacts(stats, player, rows)}</div>`;
     } else {
         stats.periods = periodRanks(rows, stats, 'snapshot');
-        body = `<div class="row">${hero}${rankChart(stats, player)}</div>
+        top = `<div class="row">${hero}${rankChart(stats, player, chartPeople)}</div>
             <div class="row">${nearTable(stats, player)}${snapFacts(stats, player, rows)}</div>`;
     }
-    return `<section ${deckColorsAttr(id)} data-tab="${id}" role="tabpanel">
-        ${sectionHead(eraName(id), rows, stats, id)}
-        ${body}
+    return { head: sectionHead(eraName(id), rows, stats, id), body: `${top}
         <div class="row">${cardCollection(stats, player, colors, true)}</div>
         ${one ? '' : `<div class="row">${stretchChart(stats, player, rows)}</div>`}
-        <div class="row"><div class="col" style="flex-grow:1.35">${bestMoments(momentEvents(rows, player), false)}</div>${buddies(stats, player)}</div>
+        ${moments}` };
+}
+
+function eraSection(id, rows) {
+    CUR = { deck: id, years: spansYears(rows) };
+    const events = momentEvents(rows, player);
+    const { head, body } = eraParts(id, rows, events);
+    const r = replayData(id, rows, events);
+    return `<section ${deckColorsAttr(id)} data-tab="${id}" role="tabpanel">
+        <div class="era-head">${head}</div>
+        ${r.days.length > 1 ? replayBar(id) : ''}
+        <div class="era-body">${body}</div>
     </section>`;
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  REPLAY: an era as it stood after each game day (or snapshot)
+// ══════════════════════════════════════════════════════════════════
+const REPLAYS = new Map();   // deck id → { rows, events, years, days, ends, chartPeople }
+let replay = null;           // the one playing or paused: { id, i, timer, step }
+const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
+const PLAY_ICON  = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+
+// The days to step through: from the player's first win to the deck's last day.
+// ends[i] is how many rows (they're in date order) count by days[i].
+function replayData(id, rows, events) {
+    const dates = [...new Set(rows.map(r => r[4]))];
+    const first = rows.find(r => r[3] === player)[4];
+    const days = dates.slice(dates.indexOf(first));
+    const last = {};
+    rows.forEach((r, i) => { last[r[4]] = i + 1; });
+    const chartPeople = buildWindow(computeStats(rows).ranked, player, 5).map(r => r.player);
+    const data = { rows, events, years: CUR.years, days, ends: days.map(d => last[d]), chartPeople };
+    REPLAYS.set(id, data);
+    return data;
+}
+
+function replayLabel(id, i) {
+    const { days } = REPLAYS.get(id), d = days[i];
+    return isSnapDeck(id)
+        ? `${longDate(d)} snapshot · ${i + 1} of ${days.length}`
+        : `${DAY_SHORT[dayOfWeekFromMDY(d)]}, ${longDate(d)} · game day ${i + 1} of ${days.length}`;
+}
+function replayBar(id) {
+    const n = REPLAYS.get(id).days.length;
+    return `<div class="replay" data-replay="${esc(id)}">
+        <button type="button" class="replay-btn" data-replay-btn>${PLAY_ICON}<span>Replay</span></button>
+        <input type="range" class="replay-range" min="0" max="${n - 1}" value="${n - 1}" aria-label="Day to show">
+        <span class="replay-day" aria-live="off">${esc(replayLabel(id, n - 1))}</span>
+    </div>`;
+}
+
+const replaySection = id => document.querySelector(`.sec[data-tab="${CSS.escape(id)}"]`);
+
+// Draw day i of an era in place, so bars and rows can move instead of the page redrawing
+function showReplayDay(id, i, motion) {
+    const data = REPLAYS.get(id), sec = replaySection(id);
+    if (!data || !sec) return;
+    const saved = CUR;
+    CUR = { deck: id, years: data.years };
+    const cut = parseMDY(data.days[i]);
+    const { head, body } = eraParts(id, data.rows.slice(0, data.ends[i]), data.events.filter(e => parseMDY(e.date) <= cut), data.chartPeople);
+    CUR = saved;
+    morphInto(sec.querySelector('.era-head'), head, 0);
+    morphInto(sec.querySelector('.era-body'), body, REDUCED_MOTION.matches ? 0 : motion);
+    sec.querySelector('.replay-range').value = i;
+    sec.querySelector('.replay-day').textContent = replayLabel(id, i);
+}
+
+function setReplayButton(id, state) {
+    const btn = replaySection(id)?.querySelector('[data-replay-btn]');
+    if (!btn) return;
+    btn.innerHTML = state === 'playing' ? `${PAUSE_ICON}<span>Pause</span>`
+        : `${PLAY_ICON}<span>${state === 'paused' ? 'Play' : 'Replay'}</span>`;
+}
+
+function playReplay(id) {
+    if (replay && replay.id !== id) stopReplay(true);
+    const data = REPLAYS.get(id), sec = replaySection(id), n = data.days.length;
+    if (!replay) replay = { id, i: 0 };
+    else if (replay.i >= n - 1) replay.i = 0;
+    // About 15 seconds for the whole deck, slower if drawing a day takes longer than that allows
+    const t0 = performance.now();
+    showReplayDay(id, replay.i, 0);
+    const drawMs = performance.now() - t0;
+    replay.step = Math.max(Math.min(800, Math.max(120, 15000 / n)), drawMs * 2);
+    sec.style.setProperty('--step', `${Math.round(Math.min(replay.step * 0.9, 450))}ms`);
+    sec.classList.toggle('replaying', !REDUCED_MOTION.matches);
+    sec.querySelector('.replay').classList.add('active');
+    document.documentElement.style.setProperty('--tabs-h', `${document.getElementById('tabs').offsetHeight}px`);
+    setReplayButton(id, 'playing');
+    const tick = () => {
+        if (replay.i >= n - 1) { endReplay(); return; }
+        replay.i++;
+        showReplayDay(id, replay.i, Math.min(replay.step * 0.9, 450));
+        replay.timer = setTimeout(tick, replay.step);
+    };
+    replay.timer = setTimeout(tick, replay.step);
+}
+function pauseReplay() {
+    if (!replay) return;
+    clearTimeout(replay.timer);
+    replay.timer = null;
+    setReplayButton(replay.id, 'paused');
+}
+// Finished: today is showing again, and the bar goes back to normal
+function endReplay() {
+    if (!replay) return;
+    const sec = replaySection(replay.id);
+    clearTimeout(replay.timer);
+    setReplayButton(replay.id, 'done');
+    sec?.querySelector('.replay')?.classList.remove('active');
+    sec?.classList.remove('replaying');
+    replay = null;
+}
+// Stop, optionally going back to today
+function stopReplay(toToday) {
+    if (!replay) return;
+    const id = replay.id;
+    clearTimeout(replay.timer);
+    if (toToday) showReplayDay(id, REPLAYS.get(id).days.length - 1, 0);
+    endReplay();
+}
+function onReplayButton(id) {
+    if (replay && replay.id === id && replay.timer) pauseReplay();
+    else playReplay(id);
+}
+function onReplayRange(id, i) {
+    if (replay && replay.id !== id) stopReplay(true);
+    if (!replay) {
+        replay = { id, i };
+        replaySection(id).querySelector('.replay').classList.add('active');
+        document.documentElement.style.setProperty('--tabs-h', `${document.getElementById('tabs').offsetHeight}px`);
+    }
+    pauseReplay();
+    replay.i = i;
+    showReplayDay(id, i, 120);
+    if (i === REPLAYS.get(id).days.length - 1) endReplay();
+}
+
+// ── Morph: change the page to match new HTML, keeping the elements that stay ──
+// Same tag: copy its attributes and text, then do its children. Rows with data-k (standings,
+// buddies) are matched by key, so a player's row slides to its new place.
+function morphInto(el, html, motion) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    morphChildren(el, tpl.content, motion);
+}
+function morphChildren(to, from, motion) {
+    const keyed = n => n.children.length > 0 && n.children.length === n.childNodes.length && [...n.children].every(c => c.dataset && c.dataset.k);
+    if (keyed(to) && keyed(from)) return morphKeyed(to, from, motion);
+    const a = [...to.childNodes], b = [...from.childNodes];
+    if (a.length !== b.length) { to.replaceChildren(...b); return; }
+    a.forEach((n, i) => morphNode(n, b[i], motion));
+}
+function morphNode(x, y, motion) {
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { x.replaceWith(y); return; }
+    if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+    for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    morphChildren(x, y, motion);
+}
+function morphKeyed(to, from, motion) {
+    const old = new Map([...to.children].map(n => [n.dataset.k, n]));
+    const tops = new Map([...old].map(([k, n]) => [k, n.getBoundingClientRect().top]));
+    const next = [...from.children].map(n => {
+        const o = old.get(n.dataset.k);
+        if (!o) return n;
+        old.delete(n.dataset.k);
+        morphNode(o, n, motion);
+        return o;
+    });
+    old.forEach(n => n.remove());
+    to.append(...next);
+    if (!motion) return;
+    next.forEach(n => {
+        const top = tops.get(n.dataset.k);
+        if (top === undefined) { n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: motion, easing: 'ease-out' }); return; }
+        const dy = top - n.getBoundingClientRect().top;
+        if (Math.abs(dy) > 0.5) n.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: motion, easing: 'ease-out' });
+    });
 }
 
 function overallSection(decks, eras) {
@@ -1085,6 +1281,7 @@ function overallSection(decks, eras) {
 // ── Tabs ───────────────────────────────────────────────────────────────────
 const TAB_STORE = 'spicyUnoReportTab';
 function showTab(key, scroll) {
+    if (replay && replay.id !== key) stopReplay(true);
     const tabs = document.getElementById('tabs');
     if (!tabs.querySelector(`[data-tab="${key}"]`)) key = 'overall';
     tabs.querySelectorAll('.tab').forEach(t => {
@@ -1179,6 +1376,8 @@ function render(res) {
   tabs.innerHTML = [['overall', 'Overall'], ...eras.map(id => [id, eraName(id)])]
     .map(([k, label]) => `<button type="button" class="tab deck-colors" role="tab" data-tab="${k}" style="${deckPalette(k === 'overall' ? '00s' : DECKS[k].scheme)}">${esc(label)}</button>`).join('');
   tabs.hidden = false;
+  stopReplay(false);
+  REPLAYS.clear();
   document.getElementById('content').innerHTML =
     overallSection(decks, eras) + decks.filter(d => eras.includes(d.id)).map(d => eraSection(d.id, d.rows)).join('');
 
@@ -1201,6 +1400,7 @@ function openHelp() {
     <ul>
       <li><strong>Overall</strong> counts every deck together.</li>
       <li>Each <strong>era</strong> counts the games played with one deck.</li>
+      <li><strong>Replay</strong>, at the top of an era, plays every part of it from your first win to today, one game day at a time. Drag the slider to see any day.</li>
     </ul>
     <h3>Good to know</h3>
     <ul>
@@ -1224,6 +1424,16 @@ function openHelp() {
     const tag = (e.target.tagName || '').toUpperCase();
     if (e.key === '?' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openHelp(); }
   });
+  // Replay buttons and sliders, in every era
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-replay-btn]');
+    if (b) onReplayButton(b.closest('[data-replay]').dataset.replay);
+  });
+  document.addEventListener('input', e => {
+    if (e.target.classList.contains('replay-range')) onReplayRange(e.target.closest('[data-replay]').dataset.replay, Number(e.target.value));
+  });
+  // Print shows every era as it is today
+  window.addEventListener('beforeprint', () => stopReplay(true));
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-tab]');
     if (b && (b.classList.contains('tab') || b.classList.contains('era-link'))) showTab(b.dataset.tab, true);
