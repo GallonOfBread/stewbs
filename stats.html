@@ -19,6 +19,9 @@
   /* Shared pieces (buttons, dialogs, suit shades) are in /spicy-uno.css */
   /* Narrower than /sign and /audit: the page is laid out to print well */
   :root { --page-width: 1000px; }
+  /* Gold, silver and bronze as text: darker on light pages so they're easy to read */
+  :root { --medal-1: #9a7300; --medal-2: #69717a; --medal-3: #9a5a26; }
+  [data-theme="dark"] { --medal-1: #d4a917; --medal-2: #a9b0b6; --medal-3: #c07a3e; }
   .small { font-size: .82em; }
   .b { font-weight: 700; }
   .suit-fg { color: var(--ink); }
@@ -65,7 +68,9 @@
   .rank-big sup { font-size: .5em; }
   .rank-big .place { font-size: .55em; font-weight: 700; color: var(--text); margin-left: 4px; }
   .rank-big .place.tied { margin: 0 6px 0 0; }
-  .rank-big .medal { display: inline-block; padding: .04em .16em .02em; border-radius: .16em; }
+  .rank-big .medal-1 { color: var(--medal-1); }
+  .rank-big .medal-2 { color: var(--medal-2); }
+  .rank-big .medal-3 { color: var(--medal-3); }
   .rank-sub { font-size: 1em; margin: .25em 0 .5em; }
   .rank-line { margin-bottom: .2em; }
   .rank-line .arrow { display: inline-block; width: 1.2em; color: var(--muted); }
@@ -138,6 +143,7 @@
       --bg: #fff; --surface: #f5f5f7; --text: #1c1d21; --muted: #5c5f67; --line: #d9dbe0;
       --tint: color-mix(in srgb, var(--accent) 13%, transparent);
       --ink-mix: 62%; --fill-mix: 10%; --edge-mix: 55%;
+      --medal-1: #9a7300; --medal-2: #69717a; --medal-3: #9a5a26;
       color-scheme: light;
     }
     html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -738,7 +744,7 @@ function rankHero(stats, player, title = 'Your rank') {
     return `<div class="hero">
         <h3>${title}</h3>
         <div class="rank-big">${tied.length ? '<span class="place tied">Tied</span>' : ''}${medalFor(me.rank)
-            ? `<span class="medal" style="background:${medalFor(me.rank)};color:${textOn(medalFor(me.rank))}">${ordinalHtml(me.rank)}</span>`
+            ? `<span class="medal-${me.rank}">${ordinalHtml(me.rank)}</span>`
             : ordinalHtml(me.rank)}<span class="place">place</span></div>
         <div class="rank-sub">out of ${N} players &nbsp;·&nbsp; <b>${plural(me.value,'win')}</b> total</div>
         ${lines.map(l => `<div class="rank-line">${l}</div>`).join('')}
