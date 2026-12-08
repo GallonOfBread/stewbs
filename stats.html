@@ -38,7 +38,17 @@
     border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; cursor: pointer; white-space: nowrap;
   }
   .tab:hover { color: var(--text); border-color: var(--muted); }
-  .tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-on, #fff); }
+  /* Each era (and its tab) in its deck's colors. deckPalette() sets the light (-l) and
+     dark (-d) versions; Overall uses the Matrix colors. */
+  .deck-colors {
+    --accent: var(--k1-l); --accent-on: var(--on1-l); --deck-2: var(--k2-l); --deck-3: var(--k3-l); --deck-4: var(--k4-l);
+    --tint: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  [data-theme="dark"] .deck-colors {
+    --accent: var(--k1-d); --accent-on: var(--on1-d); --deck-2: var(--k2-d); --deck-3: var(--k3-d); --deck-4: var(--k4-d);
+    --tint: color-mix(in srgb, var(--accent) 20%, transparent);
+  }
 
   /* ---------- Report ---------- */
   .report { font-size: 15px; line-height: 1.45; }
@@ -87,7 +97,7 @@
   .bar-track { height: 11px; }
   .bar-fill  { height: 11px; border-radius: 2px; background: color-mix(in srgb, var(--bar, var(--accent)) var(--bar-mix, 40%), transparent); }
   tr.me .bar-fill { background: var(--bar, var(--accent)); }
-  table.buddies .bar-fill { background: #497b5a; }
+  table.buddies .bar-fill { background: var(--deck-2); }
   table.eras .bar-fill { background: var(--suit); }
   .era-link { font: inherit; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 
@@ -145,6 +155,10 @@
       --ink-mix: 62%; --fill-mix: 10%; --edge-mix: 55%;
       --medal-1: #9a7300; --medal-2: #69717a; --medal-3: #9a5a26;
       color-scheme: light;
+    }
+    .deck-colors, [data-theme="dark"] .deck-colors {
+      --accent: var(--k1-l); --accent-on: var(--on1-l); --deck-2: var(--k2-l); --deck-3: var(--k3-l); --deck-4: var(--k4-l);
+      --tint: color-mix(in srgb, var(--accent) 13%, transparent);
     }
     html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     body { background: #fff; }
@@ -206,8 +220,8 @@ const MONTH_FULL  = { "01":"January","02":"February","03":"March","04":"April","
                       "07":"July","08":"August","09":"September","10":"October","11":"November","12":"December" };
 const DAY_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DAY_FULL  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-// Rank chart lines for the 4 players near you
-const NEIGHBOR_COLORS = ['#5b9bc6', '#497b5a', '#b0af1e', '#8a8a8a'];
+// Rank chart lines for the 4 players near you (the deck's colors, from deckPalette)
+const NEIGHBOR_COLORS = ['var(--deck-3)', 'var(--deck-2)', 'var(--deck-4)', '#8a8a8a'];
 
 const SCORE = {
     OVERALL_RECORD: 120, DECK_RECORD: 110, PERSONAL_RECORD: 90,
@@ -243,6 +257,42 @@ function labOf(color) {
   return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
 }
 const colorGap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+// A deck's four suits as page colors, as CSS variables for a .deck-colors element.
+// k1 (the accent: rank, your bar and line, the tab) is the suit that reads best on a white
+// page, then k2 (month and buddy bars), k3 (weekday bars), k4. Each is darkened (light pages)
+// or lightened (dark pages) just enough to read: 4.5:1 for the accent on light pages (it's
+// text), 3:1 for everything else (big text and chart marks, like the site's own red in dark mode).
+const PAGE_BG = { l: '#ffffff', d: '#0e0f12' };
+function luminance(color) {
+  const hex = hexOf(color);
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function mixHex(a, b, t) {
+  const [x, y] = [hexOf(a), hexOf(b)];
+  return '#' + [1, 3, 5].map(i => Math.round(parseInt(x.slice(i, i + 2), 16) * (1 - t) + parseInt(y.slice(i, i + 2), 16) * t)
+    .toString(16).padStart(2, '0')).join('');
+}
+function readable(color, bg, min) {
+  const toward = bg === PAGE_BG.l ? '#000000' : '#ffffff';
+  for (let t = 0; t <= 1; t += 0.04) { const c = mixHex(color, toward, t); if (contrast(c, bg) >= min) return c; }
+  return toward;
+}
+function deckPalette(scheme) {
+  const sc = UNO_DECKS[scheme] || UNO_DECKS['00s'];
+  const suits = ['a', 'b', 'c', 'd'].map(k => hexOf(sc[k][1])).sort((x, y) => contrast(y, PAGE_BG.l) - contrast(x, PAGE_BG.l));
+  const vars = [];
+  for (const m of ['l', 'd']) {
+    const min = i => i || m === 'd' ? 3 : 4.5;
+    suits.forEach((c, i) => vars.push(`--k${i + 1}-${m}:${readable(c, PAGE_BG[m], min(i))}`));
+    vars.push(`--on1-${m}:${textOn(readable(suits[0], PAGE_BG[m], min(0)))}`);
+  }
+  return vars.join(';');
+}
+const deckColorsAttr = id => `class="sec deck-colors" style="${deckPalette(id && DECKS[id] ? DECKS[id].scheme : '00s')}"`;
+
 const deckSuits = id => { const sc = UNO_DECKS[DECKS[id].scheme]; return sc ? ['a', 'b', 'c', 'd'].map(k => sc[k][1]) : [WILD_COLOR]; };
 
 // One suit color per deck for "Wins by era": every way of picking one suit from each deck
@@ -497,7 +547,7 @@ function svgBarChart({ labels, values, color, highlight = [], width = 230, heigh
     values.forEach((v, i) => {
         const h = Math.max(v ? 1 : 0, v / max * ih), x = L + i*slot + (slot-bw)/2, y = height - B - h;
         const hi = highlight.includes(i);
-        s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="2" fill="${color}" fill-opacity="${hi ? 1 : 0.4}"><title>${esc(labels[i])}: ${v}</title></rect>`;
+        s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="2" style="fill:${color}" fill-opacity="${hi ? 1 : 0.4}"><title>${esc(labels[i])}: ${v}</title></rect>`;
         if (showValue(i)) s += `<text x="${x+bw/2}" y="${y-3}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${v}</text>`;
         if (showLabel(i)) s += `<text x="${x+bw/2}" y="${height-4}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${esc(labels[i])}</text>`;
     });
@@ -835,7 +885,7 @@ function stretchChart(stats, player, rows) {
         return `<tr><td>${esc(names[i])}</td><td class="n">${values[i]}</td><td class="n muted">${esc(pct(values[i], all))}</td></tr>`;
     }).join('');
     return `<div class="col"><h3>Wins by stretch <span class="muted small">(labeled by the snapshot that counted them)</span></h3>
-        <div class="scroll-x">${svgBarChart({ labels, values, color: '#497b5a', highlight: best.idx, width: Math.max(260, dates.length * 50), fit: 460 })}</div>
+        <div class="scroll-x">${svgBarChart({ labels, values, color: 'var(--deck-2)', highlight: best.idx, width: Math.max(260, dates.length * 50), fit: 460 })}</div>
         <div class="callout">${esc(best.text)}</div>
         <table class="stretches"><tr><th>Stretch</th><th class="n">Wins</th><th class="n">Your share</th></tr>${rowsHtml}</table>
         <p class="muted small" style="margin-top:4px">Stretches ran anywhere from a week to a few months, so the share is the fairer way to compare them.</p></div>`;
@@ -904,7 +954,7 @@ function weekdayChart(stats, player) {
     const values = days.map(d => s.byWeekday[d]);
     const best = bestCallout(values, days.map(d => DAY_FULL[d]), { one: 'is your best day!', many: 'are your best days!' });
     return `<div class="col"><h3>Wins by day of the week</h3>
-        <div class="scroll-x">${svgBarChart({ labels: days.map(d => DAY_SHORT[d]), values, color: '#5b9bc6', highlight: best.idx, width: Math.max(260, days.length * 50) })}</div>
+        <div class="scroll-x">${svgBarChart({ labels: days.map(d => DAY_SHORT[d]), values, color: 'var(--deck-3)', highlight: best.idx, width: Math.max(260, days.length * 50) })}</div>
         <div class="callout">${best.text}</div></div>`;
 }
 
@@ -919,7 +969,7 @@ function monthChart(stats, player) {
     const best = bestCallout(values, months.map(m => monthLabel(m, true)), { one: 'was your best month!', many: 'were your best months!' });
     const slot = CUR.years ? 44 : 34;
     return `<div class="col"><h3>Wins by month</h3>
-        <div class="scroll-x">${svgBarChart({ labels: months.map(m => monthLabel(m)), values, color: '#497b5a', highlight: best.idx, width: Math.max(260, months.length * slot), fit: 460 })}</div>
+        <div class="scroll-x">${svgBarChart({ labels: months.map(m => monthLabel(m)), values, color: 'var(--deck-2)', highlight: best.idx, width: Math.max(260, months.length * slot), fit: 460 })}</div>
         <div class="callout">${best.text}</div></div>`;
 }
 
@@ -974,7 +1024,7 @@ function eraSection(id, rows) {
     const stats = computeStats(rows, [...colors, 'Wild']);
     if (isSnapDeck(id)) return snapEraSection(id, rows, colors, stats);
     stats.periods = periodRanks(rows, stats, 'week');
-    return `<section class="sec" data-tab="${id}" role="tabpanel">
+    return `<section ${deckColorsAttr(id)} data-tab="${id}" role="tabpanel">
         ${sectionHead(eraName(id), rows, stats)}
         <div class="row">${rankHero(stats, player)}${rankChart(stats, player)}</div>
         <div class="row">${nearTable(stats, player)}${eraFacts(stats, player)}</div>
@@ -998,7 +1048,7 @@ function snapEraSection(id, rows, colors, stats) {
         body = `<div class="row">${hero}${rankChart(stats, player)}</div>
             <div class="row">${nearTable(stats, player)}${snapFacts(stats, player, rows)}</div>`;
     }
-    return `<section class="sec" data-tab="${id}" role="tabpanel">
+    return `<section ${deckColorsAttr(id)} data-tab="${id}" role="tabpanel">
         ${sectionHead(eraName(id), rows, stats, id)}
         ${body}
         <div class="row">${cardCollection(stats, player, colors, true)}</div>
@@ -1023,7 +1073,7 @@ function overallSection(decks, eras) {
     const decksWithWins = decks.map(d => d.id);
     // The weekday chart only counts decks logged day by day
     const weekdays = stats.per[player].byWeekday.some(Boolean) ? weekdayChart(stats, player) : '';
-    return `<section class="sec" data-tab="overall" role="tabpanel">
+    return `<section ${deckColorsAttr(null)} data-tab="overall" role="tabpanel">
         ${sectionHead('Overall', all, stats)}
         <div class="row">${rankHero(stats, player)}${rankChart(stats, player)}</div>
         <div class="row">${nearTable(stats, player)}${overallFacts(stats, player, decksWithWins, eras)}</div>
@@ -1127,7 +1177,7 @@ function render(res) {
 
   const tabs = document.getElementById('tabs');
   tabs.innerHTML = [['overall', 'Overall'], ...eras.map(id => [id, eraName(id)])]
-    .map(([k, label]) => `<button type="button" class="tab" role="tab" data-tab="${k}">${esc(label)}</button>`).join('');
+    .map(([k, label]) => `<button type="button" class="tab deck-colors" role="tab" data-tab="${k}" style="${deckPalette(k === 'overall' ? '00s' : DECKS[k].scheme)}">${esc(label)}</button>`).join('');
   tabs.hidden = false;
   document.getElementById('content').innerHTML =
     overallSection(decks, eras) + decks.filter(d => eras.includes(d.id)).map(d => eraSection(d.id, d.rows)).join('');
