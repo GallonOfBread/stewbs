@@ -475,18 +475,31 @@ function buildWindow(ranked, activePlayer, size = 7) {
 // ══════════════════════════════════════════════════════════════════
 //  CHARTS (plain SVG so they print crisply)
 // ══════════════════════════════════════════════════════════════════
-function svgBarChart({ labels, values, color, highlight = [], width = 230, height = 92 }) {
+// fit: squeeze a chart wider than this into it and fill the column, instead of scrolling.
+// Squeezed bars keep the best ones' labels and counts, and label the rest only where they fit.
+function svgBarChart({ labels, values, color, highlight = [], width = 230, height = 92, fit = 0 }) {
+    const fitted = fit && width > fit;
+    if (fitted) width = fit;
     const T = 14, B = 16, L = 2, R = 2;
     const n = values.length, slot = (width - L - R) / n, bw = Math.min(30, slot * 0.64);
     const max = Math.max(1, ...values), ih = height - T - B;
-    let s = `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`;
+    // Every `every`th label, counting back from the last, plus the highlighted ones,
+    // skipping any that would run into a highlighted label
+    const labelW = Math.max(...labels.map(l => String(l).length)) * 5.8 + 6;
+    const every = Math.max(1, Math.ceil(labelW / slot));
+    const nearHi = i => highlight.some(h => h !== i && Math.abs(h - i) < every);
+    const showLabel = i => highlight.includes(i) || ((n - 1 - i) % every === 0 && !nearHi(i));
+    const showValue = i => highlight.includes(i) || slot >= 22;
+    let s = fitted
+        ? `<svg class="chart" width="100%" viewBox="0 0 ${width} ${height}" role="img">`
+        : `<svg class="chart" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`;
     s += `<line class="axis" x1="${L}" x2="${width-R}" y1="${height-B}" y2="${height-B}"/>`;
     values.forEach((v, i) => {
         const h = Math.max(v ? 1 : 0, v / max * ih), x = L + i*slot + (slot-bw)/2, y = height - B - h;
         const hi = highlight.includes(i);
-        s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="2" fill="${color}" fill-opacity="${hi ? 1 : 0.4}"/>`;
-        s += `<text x="${x+bw/2}" y="${y-3}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${v}</text>`;
-        s += `<text x="${x+bw/2}" y="${height-4}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${esc(labels[i])}</text>`;
+        s += `<rect x="${x}" y="${y}" width="${bw}" height="${h}" rx="2" fill="${color}" fill-opacity="${hi ? 1 : 0.4}"><title>${esc(labels[i])}: ${v}</title></rect>`;
+        if (showValue(i)) s += `<text x="${x+bw/2}" y="${y-3}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${v}</text>`;
+        if (showLabel(i)) s += `<text x="${x+bw/2}" y="${height-4}" font-size="10.5" text-anchor="middle" font-weight="${hi?700:400}">${esc(labels[i])}</text>`;
     });
     return s + `</svg>`;
 }
@@ -822,7 +835,7 @@ function stretchChart(stats, player, rows) {
         return `<tr><td>${esc(names[i])}</td><td class="n">${values[i]}</td><td class="n muted">${esc(pct(values[i], all))}</td></tr>`;
     }).join('');
     return `<div class="col"><h3>Wins by stretch <span class="muted small">(labeled by the snapshot that counted them)</span></h3>
-        <div class="scroll-x">${svgBarChart({ labels, values, color: '#497b5a', highlight: best.idx, width: Math.max(260, dates.length * 50) })}</div>
+        <div class="scroll-x">${svgBarChart({ labels, values, color: '#497b5a', highlight: best.idx, width: Math.max(260, dates.length * 50), fit: 460 })}</div>
         <div class="callout">${esc(best.text)}</div>
         <table class="stretches"><tr><th>Stretch</th><th class="n">Wins</th><th class="n">Your share</th></tr>${rowsHtml}</table>
         <p class="muted small" style="margin-top:4px">Stretches ran anywhere from a week to a few months, so the share is the fairer way to compare them.</p></div>`;
@@ -898,13 +911,15 @@ function weekdayChart(stats, player) {
 // Every month from the deck's first game day to its last
 function monthChart(stats, player) {
     const s = stats.per[player], dates = stats.allDates;
+    // From the player's first win (their first game day in the deck) to the deck's last game day
+    const first = dates.find(d => s.byDate[d]) || dates[0];
     const months = [];
-    for (let k = monthKey(dates[0]), end = monthKey(dates[dates.length-1]); k <= end; k = nextMonth(k)) months.push(k);
+    for (let k = monthKey(first), end = monthKey(dates[dates.length-1]); k <= end; k = nextMonth(k)) months.push(k);
     const values = months.map(m => s.byMonth[m] || 0);
     const best = bestCallout(values, months.map(m => monthLabel(m, true)), { one: 'was your best month!', many: 'were your best months!' });
     const slot = CUR.years ? 44 : 34;
     return `<div class="col"><h3>Wins by month</h3>
-        <div class="scroll-x">${svgBarChart({ labels: months.map(m => monthLabel(m)), values, color: '#497b5a', highlight: best.idx, width: Math.max(260, months.length * slot) })}</div>
+        <div class="scroll-x">${svgBarChart({ labels: months.map(m => monthLabel(m)), values, color: '#497b5a', highlight: best.idx, width: Math.max(260, months.length * slot), fit: 460 })}</div>
         <div class="callout">${best.text}</div></div>`;
 }
 
