@@ -32,7 +32,7 @@ const DECKS = {
   discolight: { name: 'Discolight',    scheme: '80s',     colors: ['Blue', 'Green', 'Orange', 'Purple', 'Wild'], keys: 'bgopw', packs: 5, snapshots: true },
   gridfetti:  { name: 'Gridfetti 3.0', scheme: '90s',     colors: ['Gold', 'Pink', 'Purple', 'Teal', 'Wild'],    keys: 'grptw', packs: 5 },
   matrix:     { name: 'Matrix',        scheme: '00s',     colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'],    keys: 'bgryw', packs: 7 },
-  winning:    { name: '#Winning',      scheme: 'winning', colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'],    keys: 'bgryw', packs: 7 },
+  winning:    { name: '#Winning',      scheme: '10s',     colors: ['Blue', 'Green', 'Red', 'Yellow', 'Wild'],    keys: 'bgryw', packs: 7 },
 };
 
 // Card values, in the order every page lists them. "Basic" is the plain Wild card.

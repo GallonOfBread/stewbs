@@ -239,6 +239,7 @@
                         <option value="80s">80s</option>
                         <option value="90s">90s</option>
                         <option value="00s">00s</option>
+                        <option value="10s">10s</option>
                         <option value="tmnt">TMNT</option>
                     </select>
                 </label>
@@ -524,7 +525,7 @@
             document.getElementById("icon-standard").toggleAttribute("hidden", spicy);
         }
 
-        // Deck color schemes: ?colors=70s | 80s | 90s | 00s | tmnt (defined in /uno-decks.js)
+        // Deck color schemes: ?colors=70s | 80s | 90s | 00s | 10s | tmnt (defined in /uno-decks.js)
         const colors = window.UNO_DECKS;
 
         function applyDeck(key) {
