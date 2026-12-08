@@ -146,3 +146,90 @@ function watchLink(getExpires) {
   setInterval(() => { const d = getExpires(); if (d && Date.now() > d) showGate('expired'); }, 30000);
   window.addEventListener('hashchange', () => location.reload());
 }
+
+// ── Signature checks ─────────────────────────────────────────────────────────
+// Used by /audit (to review cards) and /sign (to catch mistakes while logging). They return
+// plain flags; each page words them its own way.
+
+// Copies of each card in one pack (from the deck list on /uno.html, which is for 5 packs).
+// Times a deck's `packs`, that's how many of a card the deck has.
+function perPack(color, value) {
+  if (color === 'Wild') return value === 'Basic' ? 8 : value === 'Draw 4' ? 4 : 0;
+  return value === '0' ? 1 : VALUES.includes(value) ? 2 : 0;
+}
+
+// Signatures in the order they happened: by day, then by win number
+const bySig = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.n - b.n;
+
+// "Ann, then Bo, Kim, Pat": the first signer, then everyone else A–Z
+function heldNames(sigs) {
+  const first = sigs[0].signer.trim();
+  const rest = [...new Set(sigs.slice(1).map(t => t.signer.trim()))].filter(n => n !== first)
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  return rest.length ? `${first}, then ${rest.join(', ')}` : first;
+}
+
+// Every card of one color and value: cards is [{ cid, sigs }], each sig { id, n, signer, date }
+// with date a "2026-10-30" key ('' when missing). Sorts each card's sigs and adds:
+//   errors    { kind: 'noName' | 'noDate', count }
+//   warnings  { kind: 'sameDay', day, count, ids }
+//             { kind: 'prefix', prefix }            (card ID doesn't start with prefix)
+//             { kind: 'twoFit', role, ... }         (see below)
+//   dupDays   days with more than one signature
+//   guessRows signature IDs that might belong on another card
+// sameDay: false skips the same-day check (snapshot decks, where many wins share a date).
+function checkCards(cards, { prefix, sameDay = true } = {}) {
+  cards.forEach(c => {
+    c.sigs.sort(bySig);
+    const errors = [], warnings = [];
+    const noName = c.sigs.filter(s => !s.signer.trim() || s.signer.trim() === '?').length;
+    const noDate = c.sigs.filter(s => !s.date).length;
+    if (noName) errors.push({ kind: 'noName', count: noName });
+    if (noDate) errors.push({ kind: 'noDate', count: noDate });
+    const perDay = {};
+    c.sigs.forEach(s => { if (s.date) perDay[s.date] = (perDay[s.date] || 0) + 1; });
+    const dupDays = sameDay ? Object.keys(perDay).filter(k => perDay[k] > 1).sort() : [];
+    dupDays.forEach(day => warnings.push({ kind: 'sameDay', day, count: perDay[day], ids: c.sigs.filter(s => s.date === day).map(s => s.id) }));
+    if (prefix && !c.cid.startsWith(prefix)) warnings.push({ kind: 'prefix', prefix });
+    Object.assign(c, { errors, warnings, dupDays: new Set(dupDays), guessRows: new Set() });
+  });
+  findGuesses(cards);
+  return cards;
+}
+
+// Two possible worlds. A physical card shows who signed first (they mark it with a dot)
+// and the names on it, but not the order of the rest. When a signature turned card X into
+// a card that is also card Y plus one different name, the card in hand could have been
+// either one, so the log may have picked the wrong card. (Cards that looked identical
+// don't count: swapping them changes nothing.)
+// Both cards get a flag: { kind: 'twoFit', role: 'x' | 'y', winId, day, signer, cid, other,
+// otherCid, held }. The other world is "`other` signed `otherCid`" instead of "`signer`
+// signed `cid`" in win `winId`; either way the card would read `held`.
+function findGuesses(cards) {
+  const nm = s => s.signer.trim().toLowerCase();
+  const bag = sigs => { const m = new Map(); sigs.forEach(s => m.set(nm(s), (m.get(nm(s)) || 0) + 1)); return m; };
+  const minus = (a, b) => { const out = []; a.forEach((n, k) => { for (let i = b.get(k) || 0; i < n; i++) out.push(k); }); return out; };
+  cards.forEach(x => {
+    for (let k = 1; k < x.sigs.length; k++) {
+      const s = x.sigs[k];
+      if (!s.date) continue;
+      const px = bag(x.sigs.slice(0, k));
+      cards.forEach(y => {
+        if (y === x || nm(y.sigs[0]) !== nm(x.sigs[0])) return;
+        const before = y.sigs.filter(t => bySig(t, s) < 0);
+        if (before.length !== k) return;
+        const py = bag(before);
+        const yOnly = minus(py, px), xOnly = minus(px, py);
+        if (yOnly.length !== 1 || xOnly.length !== 1 || yOnly[0] !== nm(s)) return;
+        const fit = {
+          kind: 'twoFit', winId: s.id, day: s.date, signer: s.signer.trim(), cid: x.cid,
+          other: x.sigs.find(t => nm(t) === xOnly[0]).signer.trim(), otherCid: y.cid,
+          held: heldNames(x.sigs.slice(0, k + 1)),
+        };
+        x.guessRows.add(s.id);
+        x.warnings.push(Object.assign({ role: 'x' }, fit));
+        y.warnings.push(Object.assign({ role: 'y' }, fit));
+      });
+    }
+  });
+}

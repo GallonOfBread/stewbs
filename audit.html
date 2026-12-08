@@ -277,11 +277,7 @@
 //   2 packs: Classic, Gridfetti 1.0
 //   5 packs: Gridfetti 2.0, Harvest, Discolight, Gridfetti 3.0
 //   7 packs: Matrix, #winning (from January), Gridfetti 4.0 (from next July)
-// Copies of each card in one pack (from the deck list on /uno.html, which is for 5 packs)
-function perPack(color, value) {
-  if (color === 'Wild') return value === 'Basic' ? 8 : value === 'Draw 4' ? 4 : 0;
-  return value === '0' ? 1 : VALUES.includes(value) ? 2 : 0;
-}
+// perPack, bySig and the signature checks are there too.
 
 // ── Icons (Lucide, ISC license) ────────────────────────────────────────────
 const svg = p => `<svg class="lucide" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
@@ -480,7 +476,6 @@ function view(key) {
   if (d) d.adds.forEach((a, i) => rows.push({ id: a.tmp, n: 1e9 + i, signer: a.signer, date: a.date, cardId: a.cardId, changed: true, added: true }));
   return rows;
 }
-const bySig = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.n - b.n;
 const suffixIndex = cid => { const i = SUFFIX_SEQ.indexOf(String(cid).slice(-1)); return i < 0 ? 999 : i; };
 
 function prefixFor(key) {
@@ -501,72 +496,35 @@ function cardsOf(key) {
     by.get(r.cardId).push(r);
   });
   const rank = { null: 0, rejected: 1, approved: 2, retired: 3 };
-  const cards = [...by].map(([cid, sigs]) => {
-    sigs.sort(bySig);
-    const saved = approvals.get(`${key}|${cid}`);
-    const savedStatus = saved && saved.fingerprint === fingerprint(sigs) ? saved.status : null;
-    const st = d && d.status[cid];
-    const status = st === 'unreviewed' ? null : st || savedStatus;
-    return { cid, sigs, status, savedStatus, stale: saved && !savedStatus ? saved.status : null, first: sigs[0].signer, ...checks(sigs, cid, prefix, color, value) };
+  // In a snapshot deck many wins share their snapshot's date, so that's not worth a flag
+  const cards = checkCards([...by].map(([cid, sigs]) => ({ cid, sigs })), { prefix, sameDay: !DECKS[activeDeck].snapshots });
+  cards.forEach(c => {
+    const saved = approvals.get(`${key}|${c.cid}`);
+    const savedStatus = saved && saved.fingerprint === fingerprint(c.sigs) ? saved.status : null;
+    const st = d && d.status[c.cid];
+    Object.assign(c, {
+      status: st === 'unreviewed' ? null : st || savedStatus, savedStatus,
+      stale: saved && !savedStatus ? saved.status : null, first: c.sigs[0].signer,
+      errors: c.errors.map(f => flagText(f, c.cid, color, value)),
+      warnings: c.warnings.map(f => flagText(f, c.cid, color, value)),
+    });
   });
-  findGuesses(cards);
   return cards.sort((a, b) => rank[a.status] - rank[b.status] || b.sigs.length - a.sigs.length || suffixIndex(a.cid) - suffixIndex(b.cid));
 }
 
-// Two possible worlds. A physical card shows who signed first (they mark it with a dot)
-// and the names on it, but not the order of the rest. When a signature turned card X into
-// a card that is also card Y plus one different name, the card in hand could have been
-// either one, so the log may have picked the wrong card. (Cards that looked identical
-// don't count: swapping them changes nothing.)
-function findGuesses(cards) {
-  const nm = s => s.signer.trim().toLowerCase();
-  const bag = sigs => { const m = new Map(); sigs.forEach(s => m.set(nm(s), (m.get(nm(s)) || 0) + 1)); return m; };
-  const minus = (a, b) => { const out = []; a.forEach((n, k) => { for (let i = b.get(k) || 0; i < n; i++) out.push(k); }); return out; };
-  // "Ann, then Bo, Kim, Pat": the first signer, then everyone else A–Z
-  const names = sigs => {
-    const rest = [...new Set(sigs.slice(1).map(t => t.signer.trim()))].filter(n => n !== sigs[0].signer.trim())
-      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-    return rest.length ? `${sigs[0].signer.trim()}, then ${rest.join(', ')}` : sigs[0].signer.trim();
-  };
-  cards.forEach(c => { c.guessRows = new Set(); });
-  cards.forEach(x => {
-    for (let k = 1; k < x.sigs.length; k++) {
-      const s = x.sigs[k];
-      if (!s.date) continue;
-      const px = bag(x.sigs.slice(0, k));
-      cards.forEach(y => {
-        if (y === x || nm(y.sigs[0]) !== nm(x.sigs[0])) return;
-        const before = y.sigs.filter(t => bySig(t, s) < 0);
-        if (before.length !== k) return;
-        const py = bag(before);
-        const yOnly = minus(py, px), xOnly = minus(px, py);
-        if (yOnly.length !== 1 || xOnly.length !== 1 || yOnly[0] !== nm(s)) return;
-        const other = x.sigs.find(t => nm(t) === xOnly[0]).signer.trim();
-        const signer = s.signer.trim();
-        const day = formatDay(s.date);
-        const held = names(x.sigs.slice(0, k + 1));
-        x.guessRows.add(s.id);
-        x.warnings.push(`${possessive(signer)} signature on ${day} might really be ${possessive(other)} on ${cardLabel(y.cid)}. Either way the card would read ${held}.`);
-        y.warnings.push(`${other} signing this card might be the real signature on ${day}, not ${signer} signing ${cardLabel(x.cid)}. Either way the card would read ${held}.`);
-      });
-    }
-  });
-}
-
-// Automatic checks. Errors have to be fixed before Mark done; warnings are things to look at.
-function checks(sigs, cid, prefix, color, value) {
-  const warnings = [], errors = [];
-  const noName = sigs.filter(s => !s.signer.trim() || s.signer.trim() === '?').length;
-  const noDate = sigs.filter(s => !s.date).length;
-  if (noName) errors.push(`${plural(noName, 'signature')} ${noName === 1 ? 'has' : 'have'} no name`);
-  if (noDate) errors.push(`${plural(noDate, 'signature')} ${noDate === 1 ? 'has' : 'have'} no date`);
-  const perDay = {};
-  sigs.forEach(s => { if (s.date) perDay[s.date] = (perDay[s.date] || 0) + 1; });
-  // In a snapshot deck many wins share their snapshot's date, so that's not worth a flag
-  const dupDays = DECKS[activeDeck].snapshots ? [] : Object.keys(perDay).filter(k => perDay[k] > 1).sort();
-  dupDays.forEach(k => warnings.push(`Signed ${perDay[k]} times on ${formatDay(k)}`));
-  if (!cid.startsWith(prefix)) warnings.push(`Card ID ${cid} doesn’t look like a ${cardName(color, value)} (they start with ${prefix})`);
-  return { warnings, errors, dupDays: new Set(dupDays) };
+// Words for a flag from checkCards() in /spicy-uno.js. Errors have to be fixed before
+// Mark done; warnings are things to look at.
+function flagText(f, cid, color, value) {
+  switch (f.kind) {
+    case 'noName': return `${plural(f.count, 'signature')} ${f.count === 1 ? 'has' : 'have'} no name`;
+    case 'noDate': return `${plural(f.count, 'signature')} ${f.count === 1 ? 'has' : 'have'} no date`;
+    case 'sameDay': return `Signed ${f.count} times on ${formatDay(f.day)}`;
+    case 'prefix': return `Card ID ${cid} doesn’t look like a ${cardName(color, value)} (they start with ${f.prefix})`;
+    case 'twoFit': return f.role === 'x'
+      ? `${possessive(f.signer)} signature on ${formatDay(f.day)} might really be ${possessive(f.other)} on ${cardLabel(f.otherCid)}. Either way the card would read ${f.held}.`
+      : `${f.other} signing this card might be the real signature on ${formatDay(f.day)}, not ${f.signer} signing ${cardLabel(f.cid)}. Either way the card would read ${f.held}.`;
+  }
+  return '';
 }
 
 function copiesOf(key) {

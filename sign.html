@@ -194,6 +194,28 @@
   .sidebar-header.lower { border-top: 1px solid var(--line); }
   .list-empty { padding: 10px 12px; color: var(--muted); font-size: 0.9rem; }
 
+  /* ---------- Things to check ---------- */
+  .lucide.warn, .inc-warn { color: var(--warn); }
+  .inc-warn { display: inline-flex; flex: none; }
+  .inc-warn .lucide { width: 15px; height: 15px; }
+  .check-jump {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: none; border-radius: 999px; cursor: pointer;
+    font: 700 0.75rem var(--font); letter-spacing: 0; text-transform: none;
+    color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, var(--bg));
+  }
+  .check-jump:hover { background: color-mix(in srgb, var(--warn) 22%, var(--bg)); }
+  .check-jump .lucide { width: 14px; height: 14px; }
+  #winNote:empty { display: none; }
+  #winNote { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .note {
+    display: flex; gap: 10px; align-items: flex-start; padding: 10px 14px; border-radius: 10px;
+    background: color-mix(in srgb, var(--warn) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--bg));
+  }
+  .note > .lucide { flex: none; color: var(--warn); margin-top: 3px; }
+  .note p { margin: 0; }
+  .note-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .note-actions .btn { max-width: 100%; white-space: normal; text-align: left; }
+
   /* ---------- Help ---------- */
   .keys { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
   .keys td { padding: 5px 0; vertical-align: top; border-top: 1px solid var(--line); }
@@ -413,10 +435,11 @@ function findWin(win) {
 }
 
 // ── Link days and expiry ──────────────────────────────────────────────────
-// "10/30/26", "10/30/2026", "9/4/24" and "Wed Nov 18 2026 00:00:00 GMT-0600" all become
-// a comparable "2026-10-30" style key
+// "10/30/26", "10/30/2026", "9/4/24", "2026-10-30" and "Wed Nov 18 2026 00:00:00 GMT-0600"
+// all become a comparable "2026-10-30" style key
 function dayKey(v) {
   const s = String(v == null ? '' : v).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   const m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(s);
   if (m) {
     const y = m[3].length === 2 ? '20' + m[3] : m[3];
@@ -607,6 +630,131 @@ function cardLabel(cid) {
   return n ? `Card ${n}` : String(cid);
 }
 
+// ── Things to check ────────────────────────────────────────────────────────
+// The audit's checks (checkCards in /spicy-uno.js), run while logging, so a mistake gets
+// fixed while people still remember the game. They only warn: Save always works.
+const WARN_ICON = '<svg class="lucide warn" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+const checkCache = new Map();   // "Blue|7" → checked cards; cleared whenever the wins change
+
+// Every card of one color and value, checked. `as` ({ id, signer, cardId }) swaps one win's
+// signer and card for what's on screen, to check a win before it's saved.
+function checkedCards(color, value, as) {
+  const key = `${color}|${value}`;
+  if (!as && checkCache.has(key)) return checkCache.get(key);
+  const by = new Map();
+  wins.forEach(w => {
+    if (w.color !== color || w.value !== value) return;
+    const { signer, cardId } = as && w.id === as.id ? as : w;
+    if (!cardId || signer === '?') return;   // unposted
+    if (!by.has(cardId)) by.set(cardId, []);
+    by.get(cardId).push({ id: w.id, n: Number(w.id), signer, date: dayKey(w.date) });
+  });
+  const cards = checkCards([...by].map(([cid, sigs]) => ({ cid, sigs })), { sameDay: !DECKS[activeDeck].snapshots });
+  if (!as) checkCache.set(key, cards);
+  return cards;
+}
+
+// What to check about one win: as saved, or with `as` ({ signer, cardId }) as on screen.
+//   { kind: 'sameDay', cid, day, others }  its card has other signatures that day (others: wins)
+//   { kind: 'twoFit', ... }           another card fits too (see findGuesses in /spicy-uno.js)
+//   { kind: 'over', copies, count }   it's the only signature on a card past the deck's count
+function winFlags(win, as) {
+  const me = as || win;
+  const signer = me.signer === '?' ? '' : String(me.signer || '').trim();
+  if (!me.cardId) return [];
+  const cards = checkedCards(win.color, win.value, as && { id: win.id, signer, cardId: me.cardId });
+  const mine = cards.find(c => c.cid === me.cardId);
+  if (!mine) return [];
+  const out = [];
+  mine.warnings.forEach(f => {
+    if (f.kind === 'sameDay' && f.ids.includes(win.id)) {
+      out.push({ kind: 'sameDay', cid: mine.cid, day: f.day, others: f.ids.filter(id => id !== win.id).map(id => wins.find(w => w.id === id)).filter(Boolean) });
+    }
+    // A name has to be there before another card can fit the same names
+    if (f.kind === 'twoFit' && f.role === 'x' && f.winId === win.id && signer) out.push(f);
+  });
+  const copies = perPack(win.color, win.value) * DECKS[activeDeck].packs;
+  if (copies && mine.sigs.length === 1 && cards.length > copies) out.push({ kind: 'over', copies, count: cards.length });
+  return out;
+}
+
+// One flag in words, with buttons that set up the fix. `live`: the win isn't saved like this yet.
+function flagHtml(win, f, live) {
+  const name = cardName(win.color, win.value);
+  if (f.kind === 'sameDay') {
+    const list = f.others.map(o => `${esc(o.signer)} (#${esc(o.id)})`).join(' and ');
+    const fix = f.others.map(o => inLinkDays(o)
+      ? `<button type="button" class="btn btn-sm" data-open="${esc(o.id)}">Open #${esc(o.id)}</button>` : '').join('');
+    const older = f.others.filter(o => !inLinkDays(o)).map(o => `#${esc(o.id)}`);
+    return `<p>${esc(cardLabel(f.cid))} ${live ? 'already has' : 'also has'} a signature from ${list} on ${esc(formatDay(f.day))}.
+      One card is rarely signed twice in a day. Check that both wins picked the right card.${older.length ? ` ${older.join(', ')} is before this link, so the audit will check it.` : ''}</p>
+      ${fix ? `<div class="note-actions">${fix}</div>` : ''}`;
+  }
+  if (f.kind === 'twoFit') {
+    return `<p>With ${esc(f.signer)}’s name, ${esc(cardLabel(f.cid))} reads <strong>${esc(f.held)}</strong>.
+      ${esc(cardLabel(f.otherCid))} would read the same if ${esc(f.other)} had signed it instead, and a card doesn’t show the order after the first signer.
+      Make sure ${esc(f.signer)} is the one who signed.</p>
+      <div class="note-actions"><button type="button" class="btn btn-sm" data-fix-card="${esc(f.otherCid)}" data-fix-name="${esc(f.other)}">It was ${esc(f.other)}, on ${esc(cardLabel(f.otherCid))}</button></div>`;
+  }
+  if (f.kind === 'over') {
+    return `<p>The deck only has ${f.copies} ${esc(name)} cards, but ${live ? 'this new card would make' : 'with this one there are'} ${f.count}. Is it one of the others?</p>
+      <div class="note-actions"><button type="button" class="btn btn-sm" data-show-cards>Show the cards</button></div>`;
+  }
+  return '';
+}
+// Plain words for a list row's tooltip
+function flagTitle(f) {
+  return { sameDay: 'Card signed twice in a day', twoFit: 'Another card fits these names too', over: 'More cards than the deck has' }[f.kind] || '';
+}
+
+// The note under step 1, for the card and name on screen now
+function renderWinNote() {
+  const box = document.getElementById('winNote');
+  const win = wins.find(w => w.id === selectedWinId);
+  if (!box || !win) return;
+  const signer = (document.getElementById('signerInput')?.value || '').trim();
+  const live = !(pickedCardId === win.cardId && signer === win.signer);
+  const flags = winFlags(win, { signer, cardId: pickedCardId });
+  const html = flags.map(f => `<div class="note">${WARN_ICON}<div>${flagHtml(win, f, live)}</div></div>`).join('');
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
+// The buttons in a note
+function onWinNoteClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.open) { openWin(b.dataset.open); return; }
+  if (b.dataset.fixCard) {
+    pickedCardId = b.dataset.fixCard;
+    cardGridOpen = false;
+    renderCardStep('pop');
+    const si = document.getElementById('signerInput');
+    if (si) si.value = b.dataset.fixName;
+    setStatus('formMsg', 'Check it, then save.', '');
+    updateSaveReady();
+    document.getElementById('saveBtn')?.focus({ preventScroll: true });
+    return;
+  }
+  if ('showCards' in b.dataset) {
+    cardGridOpen = true;
+    renderCardStep('grid');
+    document.getElementById('cardStep')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+// Posted wins with something to check, newest first (the Posted list's order)
+const flaggedPosted = () => postedWins().filter(w => winFlags(w).length);
+// Open the next one after the open win, going round
+function jumpToFlag() {
+  const list = flaggedPosted();
+  if (!list.length) return;
+  const posted = postedWins();
+  const at = posted.findIndex(w => w.id === selectedWinId);
+  const next = list.find(w => posted.indexOf(w) > at) || list[0];
+  openWin(next.id);
+  if (!usingKeyboard) showDetailOnPhone();
+}
+
 // ── Motion helpers ─────────────────────────────────────────────────────────
 function replay(el, cls) {
   if (!el) return;
@@ -687,6 +835,7 @@ const PIN_ICON = '<svg class="lucide" viewBox="0 0 24 24" aria-hidden="true"><pa
 function renderFillTab() {
   const container = document.getElementById('fillContent');
   if (!link) return;
+  checkCache.clear();
   const inc      = sortedIncomplete();
   const unpinned = inc.filter(w => !pinnedIds.has(w.id));
   const posted   = postedWins();
@@ -714,8 +863,10 @@ function renderFillTab() {
     const isPinned = pinnedIds.has(w.id);
     const pinnedCls = isPinned ? ' pinned' : '';
     const pinLabel = isPinned ? 'Unpin' : 'Send to bottom';
+    const flags = isPostedItem ? winFlags(w) : [];
+    const warn = flags.length ? `<span class="inc-warn" title="${esc(flags.map(flagTitle).join('\n'))}" aria-label="Something to check">${WARN_ICON}</span>` : '';
     const end = isPostedItem
-      ? `<span class="inc-signer">${esc(w.signer)}</span>`
+      ? `${warn}<span class="inc-signer">${esc(w.signer)}</span>`
       : `<button type="button" class="pin-btn" data-pin="${esc(w.id)}" tabindex="-1" title="${pinLabel} (P)" aria-label="${pinLabel}">${PIN_ICON}</button>`;
     const flash = w.id === flashId ? ' flash' : '';
     return `<div class="inc-item${sel}${pinnedCls}${flash}" data-wid="${esc(w.id)}" role="button" tabindex="-1"${sel ? ' aria-current="true"' : ''}>
@@ -733,6 +884,7 @@ function renderFillTab() {
   }
   if (!inc.length) sidebar = `<div class="list-empty">All caught up. Add a win with + Win.</div>`;
 
+  const toCheck = flaggedPosted().length;
   const postedHtml = posted.length
     ? posted.map(w => renderItem(w, true)).join('')
     : `<div class="list-empty">Wins you fill in show up here, so you can fix them.</div>`;
@@ -753,6 +905,7 @@ function renderFillTab() {
         <div class="incomplete-list" id="incList">${sidebar}</div>
         <div class="sidebar-header lower">
           <span>Posted <span class="sidebar-count">${posted.length}</span></span>
+          ${toCheck ? `<button type="button" class="check-jump" id="checkJump" title="Open the next posted win with something to check">${WARN_ICON}${toCheck} to check</button>` : ''}
         </div>
         <div class="incomplete-list" id="postedList">${postedHtml}</div>
       </div>
@@ -770,6 +923,7 @@ function renderFillTab() {
   });
   setRowTabStop();
 
+  document.getElementById('checkJump')?.addEventListener('click', jumpToFlag);
   document.querySelectorAll('#incList .pin-btn').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1140,6 +1294,7 @@ function renderDetail() {
     </div>
 
     <div id="cardStep"></div>
+    <div id="winNote" role="status"></div>
 
     <div class="fill-form">
       <div>
@@ -1171,6 +1326,7 @@ function renderDetail() {
   cardTiles = tiles;
   renderCardStep();
   fitChips();
+  document.getElementById('winNote').addEventListener('click', onWinNoteClick);
   document.querySelectorAll('#signerChips .chip').forEach(el => {
     el.addEventListener('click', () => pickSigner(el.dataset.name));
   });
@@ -1268,6 +1424,7 @@ function updateSaveReady() {
   const name = (document.getElementById('signerInput')?.value || '').trim();
   document.getElementById('saveBtn')?.classList.toggle('is-waiting', !pickedCardId || !name);
   document.querySelectorAll('#signerChips .chip').forEach(c => c.classList.toggle('active', c.dataset.name === name));
+  renderWinNote();
 }
 
 // Picking a card shrinks step 1 to that card, so it stays in view next to the name box
@@ -1293,6 +1450,7 @@ function pickCard(cid) {
 
 // Change who signed a win, on the page now and in the sheet in the background
 function setSigner(win, signer, cardId) {
+  checkCache.clear();
   win.signer = signer;
   win.cardId = cardId;
   win.date   = keyToMdy(dayKey(win.date)) || win.date;
@@ -1309,7 +1467,8 @@ function saveEntry() {
   const editing = !isIncomplete(win);
   setSigner(win, signer, pickedCardId);
   flashId = win.id;
-  showToast(`Saved #${win.id}`, () => {
+  const toCheck = winFlags(win).length;
+  showToast(`Saved #${win.id}${toCheck ? ` · ${toCheck} ${toCheck === 1 ? 'thing' : 'things'} to check` : ''}`, () => {
     const w = findWin(win);
     if (!w) return;
     setSigner(w, before.signer, before.cardId);
@@ -1445,6 +1604,7 @@ function openHelp() {
     <ul>
       <li>Missing a win? <strong>+ Win</strong> adds one.</li>
       <li>Made a mistake? Hit <strong>Undo</strong> right after, or open the win under <em>Posted</em> to fix it.</li>
+      <li>${WARN_ICON.replace('class="lucide warn"', 'class="lucide warn" style="width:16px;height:16px;vertical-align:-3px"')} marks something to check: a card signed twice in a day, a card with more copies than the deck has, or names that fit two cards (a card shows who signed first, but not the order after that). It's only a warning, so Save still works. Fix it from the win, or leave it for the audit.</li>
       <li>Changes save to the sheet in the background. Wait for <em>All changes saved</em> before closing the page.</li>
     </ul>
     ${keys}`;
