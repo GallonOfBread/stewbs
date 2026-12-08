@@ -626,8 +626,12 @@ function svgRankChart(allPeriods, stats, player, people = null, width = 440, hei
         const last = periods.ranks[se.player][n-1];
         if (last) s += `<circle cx="${x(n-1)}" cy="${y(last)}" r="${se.me ? 4.5 : 2.5}" ${se.color ? `style="fill:${se.color}"` : 'class="me-dot"'}/>`;
     }
-    // legend, in current rank order
-    series.forEach((se, i) => {
+    // legend, in rank order (in a replay, the ranks that day; anyone without a win yet goes last).
+    // Colors stay with each person, so only the order changes.
+    const legend = series.map((se, i) => ({ se, i }))
+        .sort((a, b) => (a.se.rank || Infinity) - (b.se.rank || Infinity) || a.i - b.i)
+        .map(x => x.se);
+    legend.forEach((se, i) => {
         const ly = T + 6 + i * 16, lx = L + iw + 14;
         s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${strokeOf(se)} stroke-width="${se.me ? 3 : 2}"/>`;
         s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${se.rank ? ordinal(se.rank) : '–'} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
