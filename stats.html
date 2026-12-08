@@ -485,13 +485,21 @@ function svgBarChart({ labels, values, color, highlight = [], width = 230, heigh
     return s + `</svg>`;
 }
 
-/** Rank lines for the player (thick, accent) and the 4 players closest to them right now. */
-function svgRankChart(periods, stats, player, width = 440, height = 140) {
+/** Rank lines for the player (thick, accent) and the 4 players closest to them right now.
+ *  It starts at the player's first win, and goes down only as far as the lowest rank it shows. */
+function svgRankChart(allPeriods, stats, player, width = 440, height = 140) {
     const L = 32, R = 116, T = 10, B = 18, iw = width-L-R, ih = height-T-B;
-    const top = Math.max(2, stats.ranked.length), n = periods.points.length;
+    const near = buildWindow(stats.ranked, player, 5);
+    const from = Math.max(0, allPeriods.ranks[player].findIndex(r => r));
+    const ranks = Object.fromEntries(near.map(r => [r.player, allPeriods.ranks[r.player].slice(from)]));
+    const periods = { ...allPeriods, points: allPeriods.points.slice(from), ranks };
+    const n = periods.points.length;
+    // Lowest rank on the chart, rounded down to the next gridline (but no lower than last place)
+    const lowest = Math.max(2, ...Object.values(ranks).flat().filter(Boolean));
+    const step = lowest > 40 ? 10 : 5;
+    const top = Math.max(2, Math.min(Math.ceil(lowest / step) * step, stats.ranked.length));
     const x = i => L + (n <= 1 ? iw/2 : i * iw / (n-1));
     const y = r => T + (r-1) * ih / (top-1);
-    const near = buildWindow(stats.ranked, player, 5);
     // The player's line is the accent; the others get the neighbor colors in turn
     let k = 0;
     const series = near.map(r => {
@@ -501,7 +509,6 @@ function svgRankChart(periods, stats, player, width = 440, height = 140) {
     const strokeOf = se => se.color ? `style="stroke:${se.color}"` : 'class="me"';
 
     let s = `<svg class="chart" width="100%" viewBox="0 0 ${width} ${height}" style="max-width:${width + 80}px" role="img">`;
-    const step = top > 40 ? 10 : 5;
     const ticks = [1];
     for (let t = step; t <= top; t += step) ticks.push(t);
     for (const t of ticks) {
@@ -1127,7 +1134,7 @@ function openHelp() {
     <h3>Good to know</h3>
     <ul>
       <li>Your <strong>rank</strong> is by total wins. Players with the same number of wins share a place. The top three get gold, silver and bronze.</li>
-      <li><strong>How your rank has moved</strong> shows your place at the end of each week in an era, and each month overall.</li>
+      <li><strong>How your rank has moved</strong> shows your place at the end of each week in an era, and each month overall, from your first win.</li>
       <li>The oldest decks were counted from the cards now and then instead of logged after each game. Those eras show the <strong>stretches between snapshots</strong> instead of days, since a win could have come any time in its stretch.</li>
       <li><strong>Best moments</strong> are your four standout days: firsts, big days, and wins on lots of colors or values.</li>
       <li><strong>Card buddies</strong> counts the times one of you signed a card the other had already signed.</li>
