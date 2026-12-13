@@ -99,12 +99,42 @@ async function sheetCall(code, action, data) {
   }
   if (!res.ok) {
     if (res.error === 'expired' || res.error === 'invalid-link') {
+      forgetLink(code);
       showGate(res.error);
       throw new LinkError(res.error);
     }
     throw new Error(res.error || 'server');
   }
+  rememberLink(code, res);
   return res;
+}
+
+// ── Saved links ──────────────────────────────────────────────────────────────
+// Every link that opens is saved in this browser, so the home page can list it until it runs
+// out. Links the sheet turns down are removed. /index.html reads the same key.
+const LINKS_STORE = 'spicyUnoLinks';
+function savedLinks() {
+  try { return JSON.parse(localStorage.getItem(LINKS_STORE) || '[]') || []; } catch (e) { return []; }
+}
+function saveLinks(links) {
+  try { localStorage.setItem(LINKS_STORE, JSON.stringify(links)); } catch (e) {}
+}
+function rememberLink(code, res) {
+  if (!code) return;
+  const page = location.pathname.replace(/^\/|\.html$/g, '');
+  const expires = res.expires ? new Date(res.expires).getTime() : null;
+  const entry = {
+    page, code,
+    deck: DECKS[res.deck] ? DECKS[res.deck].name : '',
+    player: res.preview ? '' : String(res.player || ''),
+    preview: !!res.preview,
+    expires: Number.isFinite(expires) ? expires : null,
+    opened: Date.now(),
+  };
+  saveLinks([entry, ...savedLinks().filter(l => !(l.page === page && l.code === code))]);
+}
+function forgetLink(code) {
+  saveLinks(savedLinks().filter(l => l.code !== code));
 }
 
 // Short messages for a toast or status line, by the sheet's error code. Pages add their own.

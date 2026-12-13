@@ -25,6 +25,7 @@
   .pages a:hover { border-color: var(--accent); }
   .pages strong { font-size: 1.1rem; }
   .pages span { color: var(--muted); font-size: 0.9rem; text-align: right; }
+  .links-title { font-size: 1rem; color: var(--muted); font-weight: 600; margin: 32px 0 10px; }
 </style>
 </head>
 <body>
@@ -44,6 +45,49 @@
     <li><a href="/poker"><strong>Poker Variants</strong><span>Guts, Chicago, and more</span></a></li>
     <li><a href="/timer"><strong>Timer</strong><span>Picture-in-Picture countdown</span></a></li>
   </ul>
+
+  <section id="unoLinks" hidden>
+    <h2 class="links-title">Your Spicy Uno links</h2>
+    <ul class="pages"></ul>
+  </section>
 </main>
+<script>
+// Spicy Uno links this browser has opened and that haven't run out yet. /spicy-uno.js saves
+// them under the same key when a link opens, and removes them when the sheet turns one down.
+(() => {
+  const KEY = 'spicyUnoLinks';
+  const PAGES = { stats: 'Stats', sign: 'Signatures', audit: 'Signature audit' };
+  let links;
+  try { links = JSON.parse(localStorage.getItem(KEY) || '[]') || []; } catch (e) { return; }
+  if (!Array.isArray(links)) return;
+  const live = links.filter(l => l && PAGES[l.page] && /^[A-Za-z0-9]{12}$/.test(l.code || '') &&
+    (l.expires == null || l.expires > Date.now()));
+  if (live.length !== links.length) { try { localStorage.setItem(KEY, JSON.stringify(live)); } catch (e) {} }
+  if (!live.length) return;
+
+  const until = ms => {
+    const d = new Date(ms);
+    const soon = ms - Date.now() < 36 * 36e5;
+    return 'until ' + d.toLocaleString(undefined, soon
+      ? { weekday: 'short', hour: 'numeric', minute: '2-digit' }
+      : { weekday: 'short', month: 'short', day: 'numeric' });
+  };
+  const list = document.querySelector('#unoLinks ul');
+  for (const l of live) {
+    const a = document.createElement('a');
+    a.href = `/${l.page}#${l.code}`;
+    const name = document.createElement('strong');
+    name.textContent = l.page === 'stats' && l.preview ? 'Stats preview' : PAGES[l.page];
+    const info = document.createElement('span');
+    info.textContent = [l.page === 'stats' ? l.player : l.deck, l.expires ? until(l.expires) : '']
+      .filter(Boolean).join(' · ');
+    a.append(name, info);
+    const li = document.createElement('li');
+    li.append(a);
+    list.append(li);
+  }
+  document.getElementById('unoLinks').hidden = false;
+})();
+</script>
 </body>
 </html>
