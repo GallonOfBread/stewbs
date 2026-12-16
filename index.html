@@ -11,6 +11,10 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- Only the home page links the manifest: installing from here makes the stewbs app, and on
+     Android, stewbs.com links (like Spicy Uno links) open in it. Other pages still install
+     as a shortcut to themselves. -->
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/site.css">
 <script src="/theme.js"></script>
 <style>
@@ -26,6 +30,16 @@
   .pages strong { font-size: 1.1rem; }
   .pages span { color: var(--muted); font-size: 0.9rem; text-align: right; }
   .links-title { font-size: 1rem; color: var(--muted); font-weight: 600; margin: 32px 0 10px; }
+  .paste-form { display: flex; gap: 8px; }
+  .paste-form input {
+    flex: 1; min-width: 0; padding: 12px 14px; font: inherit; font-size: 1rem;
+    border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text);
+  }
+  .paste-form button {
+    padding: 12px 18px; font: inherit; font-weight: 600; border-radius: 12px; cursor: pointer;
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  }
+  .paste-error { color: var(--accent); font-size: 0.9rem; margin: 8px 0 0; }
 </style>
 </head>
 <body>
@@ -49,6 +63,16 @@
   <section id="unoLinks" hidden>
     <h2 class="links-title">Your Spicy Uno links</h2>
     <ul class="pages"></ul>
+  </section>
+
+  <section id="unoPaste" hidden>
+    <h2 class="links-title">Open a Spicy Uno link</h2>
+    <form class="paste-form" novalidate>
+      <input type="url" name="link" placeholder="Paste a link" aria-label="Spicy Uno link"
+        autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit">Open</button>
+    </form>
+    <p class="paste-error" role="alert" hidden></p>
   </section>
 </main>
 <script>
@@ -87,6 +111,42 @@
     list.append(li);
   }
   document.getElementById('unoLinks').hidden = false;
+})();
+
+// On an iPhone Home Screen install, links tapped in Messages open in Safari, not here, and the
+// installed app keeps its own storage. (Android opens them here, through the manifest's scope.) So the installed app gets a box to paste a link into;
+// once it opens here, the list above saves it. A plain browser tab doesn't need the box.
+(() => {
+  const installed = navigator.standalone === true ||
+    matchMedia('(display-mode: standalone)').matches;
+  if (!installed) return;
+  const section = document.getElementById('unoPaste');
+  const form = section.querySelector('form');
+  const input = form.elements.link;
+  const error = section.querySelector('.paste-error');
+  const target = text => {
+    let url;
+    text = text.trim();
+    if (/^[\w.-]+\.\w+\//.test(text)) text = 'https://' + text;  // "stewbs.com/stats#…"
+    try { url = new URL(text, location.origin); } catch (e) { return null; }
+    const page = (/^\/(stats|sign|audit)(?:\.html)?\/?$/.exec(url.pathname) || [])[1];
+    const code = (/^#([A-Za-z0-9]{12})$/.exec(url.hash) || [])[1];
+    return page && code ? `/${page}#${code}` : null;
+  };
+  const open = text => {
+    const to = target(text);
+    error.hidden = !!to;
+    if (to) location.href = to;
+    else error.textContent = "That isn't a Spicy Uno link. Copy the whole link and try again.";
+  };
+  form.addEventListener('submit', e => { e.preventDefault(); open(input.value); });
+  // Pasting a good link opens it right away. Anything else waits for Open.
+  input.addEventListener('paste', e => {
+    const text = e.clipboardData && e.clipboardData.getData('text');
+    if (text && target(text)) { e.preventDefault(); input.value = text; open(text); }
+  });
+  input.addEventListener('input', () => { error.hidden = true; });
+  section.hidden = false;
 })();
 </script>
 </body>
