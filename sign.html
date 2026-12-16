@@ -569,9 +569,12 @@ function knownCardIds(color, value) {
 
 // Confirmed signers for one physical card (excludes '?'). Color and value matter too:
 // Banana and Berry cards both start with B.
+// In the order they happened, the same as the audit (bySig in /spicy-uno.js): by day, then
+// by win number. So the ★ marks the same first signer on both pages.
 function signersForCardId(cid, color, value) {
+  const sig = w => ({ date: dayKey(w.date), n: Number(w.id) });
   return wins.filter(w => w.cardId === cid && w.color === color && w.value === value && w.signer && w.signer !== '?')
-             .sort((a,b) => parseInt(a.id) - parseInt(b.id));
+             .sort((a,b) => bySig(sig(a), sig(b)));
 }
 
 function nextSuffix(color, value) {
@@ -1005,9 +1008,12 @@ function gridKeys(e) {
   tiles[to].focus();
 }
 
-// Where a keyboard user should land in a win: the card grid, or the name box once a card is picked
-function focusStepOne() {
+// Where a keyboard user should land in a win: the card grid, or the name box once a card is picked.
+// `filterFirst` lands on the first-signer dropdown instead, when there is one (a win just added)
+function focusStepOne(filterFirst) {
   if (!usingKeyboard) return;
+  const sel = filterFirst && cardGridOpen && document.getElementById('cardFilter');
+  if (sel) { sel.focus(); return; }
   const tile = document.querySelector('#cardGrid .cards-grid .uno-card[tabindex="0"], #cardGrid.cards-grid .uno-card[tabindex="0"]');
   if (tile && cardGridOpen) { tile.focus(); return; }
   const si = document.getElementById('signerInput');
@@ -1200,7 +1206,7 @@ function commitNewWin() {
     selectedWinId = null;
   });
   afterDataChange();
-  focusStepOne();
+  focusStepOne(true);
 }
 
 
@@ -1344,7 +1350,8 @@ function renderCardStep(motion) {
   const t = cardTiles;
   const mark = cid => (t.html[cid] || '').replace('class="uno-card', 'class="uno-card sel-card');
   if (cardGridOpen || !pickedCardId) {
-    // First signers of this card type, most cards first
+    // First signers of this card type, most cards first. Each option starts with the name
+    // (the ★ count comes after), so typing a letter in the dropdown jumps to that person.
     const counts = {};
     Object.values(t.first).forEach(n => { if (n) counts[n] = (counts[n] || 0) + 1; });
     const firsts = Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b));
@@ -1356,14 +1363,21 @@ function renderCardStep(motion) {
         <p class="section-label"><span class="step-num">1</span>Pick the card that was signed <span class="hint">(or a new one)</span></p>
         ${canFilter ? `<select class="filter-select${cardFilter ? ' is-on' : ''}" id="cardFilter" aria-label="Show cards first signed by" title="Show cards first signed by (F)">
           <option value="">First signer: all (${t.order.length - 1})</option>
-          ${firsts.map(n => `<option value="${esc(n)}"${n === cardFilter ? ' selected' : ''}>★ ${esc(n)} (${counts[n]})</option>`).join('')}
+          ${firsts.map(n => `<option value="${esc(n)}"${n === cardFilter ? ' selected' : ''}>${esc(n)} (★ ${counts[n]})</option>`).join('')}
         </select>` : ''}
+
       </div>
       <div class="cards-grid" id="cardGrid">${shown.map(cid => cid === pickedCardId ? mark(cid) : t.html[cid]).join('')}</div>`;
     box.querySelector('#cardFilter')?.addEventListener('change', e => {
       cardFilter = e.target.value;
       renderCardStep('grid');
       box.querySelector('#cardFilter')?.focus();   // redrawn: keep arrow keys working
+    });
+    // Enter in the dropdown goes on to the cards it left showing
+    box.querySelector('#cardFilter')?.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      box.querySelector('.cards-grid .uno-card[tabindex="0"]')?.focus();
     });
     const tileEls = [...box.querySelectorAll('.uno-card')];
     const stop = Math.max(0, tileEls.findIndex(el => el.dataset.cid === pickedCardId));
@@ -1582,7 +1596,7 @@ function openHelp() {
       <tr><td><kbd>↑</kbd> <kbd>↓</kbd> in the list</td><td>Move between wins</td></tr>
       <tr><td>Arrow keys in the cards</td><td>Move between cards; <kbd>Home</kbd> / <kbd>End</kbd> jump to the ends</td></tr>
       <tr><td><kbd>Enter</kbd></td><td>Open a win, pick a card, or save</td></tr>
-      <tr><td><kbd>F</kbd></td><td>First-signer dropdown</td></tr>
+      <tr><td><kbd>F</kbd></td><td>First-signer dropdown (where a new win starts). Type a name's first letter to jump to it, then <kbd>Enter</kbd> to go to the cards</td></tr>
       <tr><td><kbd>/</kbd></td><td>Jump to the name box</td></tr>
       <tr><td><kbd>↓</kbd> or <kbd>Tab</kbd> in the name box</td><td>Step through matching names</td></tr>
       <tr><td><kbd>P</kbd> on a win</td><td>Send it to the bottom (or back)</td></tr>
