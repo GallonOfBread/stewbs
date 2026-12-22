@@ -236,8 +236,11 @@ const MONTH_FULL  = { "01":"January","02":"February","03":"March","04":"April","
                       "07":"July","08":"August","09":"September","10":"October","11":"November","12":"December" };
 const DAY_SHORT = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const DAY_FULL  = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
-// Rank chart lines for the 4 players near you (the deck's colors, from deckPalette)
+// Rank chart: you and the 8 players near you. The 4 closest get these colors (the deck's,
+// from deckPalette) as solid lines; the next 4 get the same colors, dashed.
+const RANK_CHART_SIZE = 9;
 const NEIGHBOR_COLORS = ['var(--deck-3)', 'var(--deck-2)', 'var(--deck-4)', '#8a8a8a'];
+const NEIGHBOR_DASH = '5 3';
 
 const SCORE = {
     OVERALL_RECORD: 120, DECK_RECORD: 110, PERSONAL_RECORD: 90,
@@ -570,31 +573,39 @@ function svgBarChart({ labels, values, color, highlight = [], width = 230, heigh
     return s + `</svg>`;
 }
 
-/** Rank lines for the player (thick, accent) and the 4 players closest to them right now.
+/** Rank lines for the player (thick, accent) and the 8 players closest to them right now.
  *  It starts at the player's first win, and goes down only as far as the lowest rank it shows.
- *  people: who to draw instead, in this order (a replay keeps today's five, so their colors stay). */
+ *  people: who to draw instead, in this order (a replay keeps today's nine, so their colors stay). */
 function svgRankChart(allPeriods, stats, player, people = null, width = 440, height = 140) {
-    const L = 32, R = 116, T = 10, B = 18, iw = width-L-R, ih = height-T-B;
+    const L = 32, R = 116, T = 10, B = 18, LEGEND_ROW = 16;
     const near = people
         ? people.map(p => stats.ranked.find(r => r.player === p) || { player: p, rank: null, value: 0 })
-        : buildWindow(stats.ranked, player, 5);
+        : buildWindow(stats.ranked, player, RANK_CHART_SIZE);
     const from = Math.max(0, allPeriods.ranks[player].findIndex(r => r));
     const ranks = Object.fromEntries(near.map(r => [r.player, (allPeriods.ranks[r.player] || []).slice(from)]));
     const periods = { ...allPeriods, points: allPeriods.points.slice(from), ranks };
     const n = periods.points.length;
+    // Tall enough for the legend
+    height = Math.max(height, T + 6 + (near.length - 1) * LEGEND_ROW + 12);
+    const iw = width-L-R, ih = height-T-B;
     // Lowest rank on the chart, rounded down to the next gridline (but no lower than last place)
     const lowest = Math.max(2, ...Object.values(ranks).flat().filter(Boolean));
     const step = lowest > 40 ? 10 : 5;
     const top = Math.max(2, Math.min(Math.ceil(lowest / step) * step, stats.ranked.length));
     const x = i => L + (n <= 1 ? iw/2 : i * iw / (n-1));
     const y = r => T + (r-1) * ih / (top-1);
-    // The player's line is the accent; the others get the neighbor colors in turn
-    let k = 0;
-    const series = near.map(r => {
-        const me = r.player === player;
-        return { ...r, me, color: me ? null : NEIGHBOR_COLORS[k++] };
+    // The player's line is the accent. The others, closest in the list first, get the
+    // neighbor colors in turn: solid for the first round, dashed for the second.
+    const meAt = Math.max(0, near.findIndex(r => r.player === player));
+    const byCloseness = near.map((r, i) => i).filter(i => near[i].player !== player)
+        .sort((a, b) => Math.abs(a - meAt) - Math.abs(b - meAt) || a - b);
+    const series = near.map(r => ({ ...r, me: r.player === player }));
+    byCloseness.forEach((i, k) => {
+        series[i].color = NEIGHBOR_COLORS[k % NEIGHBOR_COLORS.length];
+        series[i].dashed = k >= NEIGHBOR_COLORS.length;
     });
-    const strokeOf = se => se.color ? `style="stroke:${se.color}"` : 'class="me"';
+    const strokeOf = se => (se.color ? `style="stroke:${se.color}"` : 'class="me"')
+        + (se.dashed ? ` stroke-dasharray="${NEIGHBOR_DASH}"` : '');
 
     let s = `<svg class="chart" width="100%" viewBox="0 0 ${width} ${height}" style="max-width:${width + 80}px" role="img">`;
     const ticks = [1];
@@ -632,7 +643,7 @@ function svgRankChart(allPeriods, stats, player, people = null, width = 440, hei
         .sort((a, b) => (a.se.rank || Infinity) - (b.se.rank || Infinity) || a.i - b.i)
         .map(x => x.se);
     legend.forEach((se, i) => {
-        const ly = T + 6 + i * 16, lx = L + iw + 14;
+        const ly = T + 6 + i * LEGEND_ROW, lx = L + iw + 14;
         s += `<line x1="${lx}" x2="${lx+16}" y1="${ly}" y2="${ly}" ${strokeOf(se)} stroke-width="${se.me ? 3 : 2}"/>`;
         s += `<text x="${lx+21}" y="${ly+3.5}" font-size="10.5" font-weight="${se.me ? 800 : 400}">${se.rank ? ordinal(se.rank) : '–'} ${esc(nameOf(se.player).length > 13 ? nameOf(se.player).slice(0, 12) + '…' : nameOf(se.player))}</text>`;
     });
@@ -1043,7 +1054,7 @@ function sectionHead(title, rows, stats, deck = null) {
 // ══════════════════════════════════════════════════════════════════
 // An era's title line and body, drawn from its rows. A replay draws them again from the rows
 // up to one day; `events` are the era's moments (they only look back, so a replay filters them),
-// and `chartPeople` keeps today's five on the rank chart.
+// and `chartPeople` keeps today's nine on the rank chart.
 function eraParts(id, rows, events, chartPeople = null) {
     const colors = DECKS[id].colors.filter(c => c !== 'Wild');
     const stats = computeStats(rows, [...colors, 'Wild']);
@@ -1105,7 +1116,7 @@ function replayData(id, rows, events) {
     const days = dates.slice(dates.indexOf(first));
     const last = {};
     rows.forEach((r, i) => { last[r[4]] = i + 1; });
-    const chartPeople = buildWindow(computeStats(rows).ranked, player, 5).map(r => r.player);
+    const chartPeople = buildWindow(computeStats(rows).ranked, player, RANK_CHART_SIZE).map(r => r.player);
     const data = { rows, events, years: CUR.years, days, ends: days.map(d => last[d]), chartPeople };
     REPLAYS.set(id, data);
     return data;
